@@ -126,7 +126,7 @@ def init_schema() -> None:
     sql = SCHEMA_PATH.read_text(encoding="utf-8")
     # 【库名以 .env 为准】schema.sql 里写死了 CREATE DATABASE / USE 的库名，
     # 不替换的话 .env 的 DB_NAME 改了等于没改：建表建到 schema.sql 写的那个库里，
-    # 而连接用的是 .env 的库名，启动时报 Unknown database —— 而 deploy.sh
+    # 而连接用的是 .env 的库名，启动时报 Unknown database —— 而 install.sh
     # 的错误提示还把原因指向密码和网络，排查方向全歪。
     sql = sql.replace("resale_watcher", config.DB["database"])
     # 先按行剥掉整行注释，再按分号切分。
@@ -213,7 +213,7 @@ def sync_schema() -> None:
     sql = SCHEMA_PATH.read_text(encoding="utf-8")
     # 【库名以 .env 为准】schema.sql 里写死了 CREATE DATABASE / USE 的库名，
     # 不替换的话 .env 的 DB_NAME 改了等于没改：建表建到 schema.sql 写的那个库里，
-    # 而连接用的是 .env 的库名，启动时报 Unknown database —— 而 deploy.sh
+    # 而连接用的是 .env 的库名，启动时报 Unknown database —— 而 install.sh
     # 的错误提示还把原因指向密码和网络，排查方向全歪。
     sql = sql.replace("resale_watcher", config.DB["database"])
     want: dict[tuple[str, str], str] = {}     # (表, 列) -> 该列在 schema.sql 里的完整定义

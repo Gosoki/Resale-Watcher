@@ -22,7 +22,7 @@ SVC=resale-watcher
 
 # 【systemd 和 pid 文件两种都要认】NAS 上服务由 systemd 拉起，不写 pid 文件。
 # 只看 pid 文件的话 status 永远报「未运行」，而 start 还会再起一个实例，
-# 两个进程同时对外发请求 —— 而 deploy.sh 结尾正是让你用 run.sh status。
+# 两个进程同时对外发请求 —— 而 install.sh 结尾正是让你用 run.sh status。
 systemd_running() {
   command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet "$SVC" 2>/dev/null
 }

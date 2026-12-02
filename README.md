@@ -563,13 +563,13 @@ https://page.auctions.yahoo.co.jp/jp/auction/xxxxxxxxx
 ### 部署到 NAS
 
 ```bash
-git pull && bash deploy.sh     # root 运行，在项目根目录下
+bash install.sh                # root 运行，在项目根目录下
 ```
 
-装 uv → 建虚拟环境、装依赖 → 没有 `.env` 就从 `.env.example` 复制一份 → 验证能连上 MySQL → 生成 systemd 服务 `resale-watcher` 并启动。幂等，升级时也跑这一句。
+先 `git pull --ff-only` 拉最新代码（拉到新代码就用新版脚本重来；本地改过代码时停下提示，`--no-pull` 跳过）→ 装 uv → 建虚拟环境、装依赖 → 没有 `.env` 就从 `.env.example` 复制一份 → 验证能连上 MySQL → 生成 systemd 服务 `resale-watcher` 并启动。幂等，升级时也跑这一句。卸载服务：`bash install.sh --uninstall`；加 `--purge` 连 `.venv`、`.env`、`logs/` 一起删（MySQL 里的库不碰）。
 
 - **第一次跑会停在连库那一步**：刚复制出来的 `.env` 里是示例密码。改好 `.env`，再跑一次。
-- **要让局域网里的其他机器访问，确认 `.env` 里是 `WEB_HOST=0.0.0.0`。** 从 `.env.example` 复制出来的默认是 `127.0.0.1`，`deploy.sh` 目前不会替你改（尽管它结尾会提示「已绑 0.0.0.0」）。改完 `systemctl restart resale-watcher`。
+- **要让局域网里的其他机器访问，确认 `.env` 里是 `WEB_HOST=0.0.0.0`。** 从 `.env.example` 复制出来的默认是 `127.0.0.1`，`install.sh` 目前不会替你改（尽管它结尾会提示「已绑 0.0.0.0」）。改完 `systemctl restart resale-watcher`。
 - 由 systemd 管的机器上，重启用 `systemctl restart resale-watcher`；`./run.sh restart` 在那里只会提示你去用 systemctl，不会真的重启。
 - **日志在 `logs/watch.log`**（`./run.sh logs`）：轮询、推送、看门狗和启动时那行 `面板 http://…` 都只写在这里。`journalctl -u resale-watcher` 里只有启动期输出和崩溃堆栈，服务起不来时去看它。
 - **面板没有鉴权**，局域网里谁都能改你的监控规则。要暴露到不可信网络：让反向代理对外同时提供 HTTPS + Basic Auth（只加 Basic Auth 不加 HTTPS，密码是明文传的），并让面板端口只对反代可达——反代和面板在同一台机器上（LXC 部署指同一个容器里），就把 `WEB_HOST` 设回 `127.0.0.1`；反代在别处（比如面板在 LXC 里、反代在 NAS 宿主机上），就保持 `0.0.0.0`，用防火墙只放行反代的地址。
@@ -595,7 +595,7 @@ git pull && bash deploy.sh     # root 运行，在项目根目录下
 ### 升级
 
 - 本机：`git pull && .venv/bin/pip install -r requirements.txt && ./run.sh restart`
-- NAS：`git pull && bash deploy.sh`
+- NAS：`bash install.sh`（会自动 `git pull`）
 
 **表结构不用手动改**：启动时会把 `db/schema.sql` 里新加的列、改过的类型和注释自动同步到已有的库上（细节见[数据表](#数据表)）。反过来**只增不删**——库里有、`schema.sql` 里没有的列一律原样留着，自动 DROP 一列就是不可逆地删数据。
 
@@ -846,7 +846,7 @@ flowchart TD
 config.py          .env 里的结构项（连库、面板）+ SETTINGS_SPEC（全局设置的类型 / 默认值 / 说明）
 main.py            入口：轮询线程 + 看门狗线程 + NiceGUI 面板，一个进程
 run.sh             本机的启停、状态、日志、seed / once / replay / test
-deploy.sh          NAS 部署：uv 建环境 → 验证连库 → 生成 systemd 服务
+install.sh         NAS 部署 / 升级 / 卸载：git pull → uv 建环境 → 验证连库 → 生成 systemd 服务
 core/normalize.py  文本归一化（全半角、大小写、空格与符号、半角片假名）
 core/matcher.py    规则匹配 + 描述警示标签 + 捡漏判定
 core/poller.py     轮询编排：每源「扫在售 → 售出对账 → 补详情」，跨源「重判 → 算捡漏 → 推送」；租约与看门狗

@@ -2441,6 +2441,12 @@ def mask_url(url: str) -> str:
     return f"{host}/…{url[-4:]}" if len(url) > len(host) + 12 else f"{host}/…"
 
 
+def _clear_panel_password() -> None:
+    store.save_setting("panel_password", "")
+    settings_view.refresh()
+    notify("已取消登录，10 秒内生效", type="warning")
+
+
 def _clear_notify_url() -> None:
     store.save_setting("notify_url", "")
     settings_view.refresh()
@@ -2474,6 +2480,16 @@ def _setting_row(it: dict, label: str, fields: dict) -> None:
                     if cur:
                         ui.button("关闭推送", on_click=_clear_notify_url).props(BTN_QUIET) \
                             .tooltip("把推送地址清空：从此一个推送请求都不发，包括告警")
+            elif it["k"] == "panel_password":
+                # 【和推送地址同一个规矩】库里存的是哈希，也不回显；留空保存＝不改
+                on = bool((it["v"] or "").strip())
+                with ui.row().classes("items-center gap-3 w-full max-w-3xl sm:flex-nowrap"):
+                    comp = ui.input(label, value="", password=True, placeholder=(
+                        "已设置　留空保存＝不改，要换就填新的" if on else "未设置（留空＝不要登录）")) \
+                        .classes("grow").props(INPUT + ' autocomplete="new-password"')
+                    if on:
+                        ui.button("取消登录", on_click=_clear_panel_password).props(BTN_QUIET) \
+                            .tooltip("清掉登录密码：10 秒后打开面板就不用再登录了")
             else:
                 comp = ui.input(label, value=it["v"]).classes("w-full max-w-3xl").props(INPUT)
             _setting_note(it)
@@ -2515,8 +2531,9 @@ def settings_view() -> None:
             # 走下面那条 bad 分支会变成"跳过不写"，于是根本清不掉。
             # 【notify_url 例外：留空＝不改】它的框从来不回填原文（见 _setting_row），
             # 按空值写回的话，随手点一次「保存全部」就把推送关了。关推送走「关闭推送」按钮。
+            # panel_password 同理：框里从不回填，留空＝不改；取消登录走「取消登录」按钮
             if it["type"] == "str":
-                if k == "notify_url" and not (val or "").strip():
+                if k in ("notify_url", "panel_password") and not (val or "").strip():
                     continue
                 store.save_setting(k, (val or "").strip() if k == "notify_url" else (val or ""))
                 continue

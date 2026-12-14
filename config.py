@@ -69,11 +69,6 @@ DB = {
 
 WEB_PORT = _int("WEB_PORT", 2334)
 WEB_HOST = os.getenv("WEB_HOST") or "127.0.0.1"
-# 面板登录（HTTP Basic）。两个都填了才启用；留空＝不要登录（本机 127.0.0.1 自己用时就这样）。
-# 【监听 0.0.0.0 时一定要填】面板没有别的鉴权：内网里谁打开都能删规则（连同历史数据）、
-# 改推送地址、把抓取节奏调到被封 IP，还能从设置页读出 Slack webhook 原文。
-PANEL_USER = os.getenv("PANEL_USER", "").strip()
-PANEL_PASSWORD = os.getenv("PANEL_PASSWORD", "")
 
 # ---- 可热改设置：{键: (类型, 默认值, 说明)} ----
 # 这些【不进 .env】。建库时写进 app_setting 表，之后以数据库为唯一来源，
@@ -98,6 +93,16 @@ SETTINGS_SPEC: dict[str, tuple[type, object, str]] = {
         "对账拉不到详情，于是判不出它到底是卖掉了还是还挂着。\n"
         "这段时间里它照常显示在命中页上、照常有价格 —— 而那个价格是几小时前的。"
         "不标出来的话，你会对着一件可能早就卖掉的东西做判断。0＝不标。",
+    ),
+    "panel_password": (
+        str, "",
+        "面板登录密码（HTTP Basic，浏览器弹框里用户名随便填）。【默认留空＝不要登录】"
+        "填了之后 10 秒内生效，不用重启；库里只存加盐哈希，设置页也不回显 —— 留空保存＝不改，"
+        "要取消登录点旁边的「取消登录」。\n"
+        "【面板监听 0.0.0.0、别的机器也能打开时建议设一个】不设的话内网里谁打开都能删规则"
+        "（连同历史数据）、改推送地址、把抓取节奏调到被封 IP。\n"
+        "【忘了密码】在数据库里执行 UPDATE app_setting SET v='' WHERE k='panel_password'，10 秒后就不用登录了。\n"
+        "纯 HTTP 下密码在局域网里是明文传的，挡得住随手打开的人，挡不住抓包的。",
     ),
     "stale_hide_hours": (
         int, 24,
@@ -343,6 +348,7 @@ SETTING_GROUPS: dict[str, list[tuple[str, str]]] = {
         ("fresh_hours", "「新上架/新发现」时间窗（小时）"),
         ("stale_warn_hours", "多久没见到就标「失联」（小时）"),
         ("stale_hide_hours", "多久没见到就从命中页撤下（小时）"),
+        ("panel_password", "面板登录密码（留空＝不要登录）"),
     ],
     "追踪": [
         ("track_min", "追踪刷新间隔（分钟）"),

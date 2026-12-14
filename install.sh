@@ -178,11 +178,8 @@ if systemctl is-active --quiet "$SVC"; then
   echo "✅ 部署完成 → http://${IP:-<NAS_IP>}:${PORT}"
   # 【按 .env 实际写的说】原先这里不管绑的是什么都打印「已绑 0.0.0.0」
   BIND="$(sed -n 's/^WEB_HOST=\(.*\)$/\1/p' .env | head -1)"
-  if grep -q '^PANEL_PASSWORD=..*' .env && grep -q '^PANEL_USER=..*' .env; then
-    echo "   面板已启用登录（.env 里的 PANEL_USER / PANEL_PASSWORD）"
-  elif [ "${BIND:-127.0.0.1}" != "127.0.0.1" ]; then
-    echo "   ⚠ 面板绑在 ${BIND}，但没设登录 —— 局域网内谁都能改规则、读推送地址。"
-    echo "     在 .env 里填上 PANEL_USER / PANEL_PASSWORD，再 systemctl restart ${SVC}"
+  if [ "${BIND:-127.0.0.1}" != "127.0.0.1" ]; then
+    echo "   面板绑在 ${BIND}，默认不用登录；要设密码到面板「设置」页填 panel_password（10 秒生效）"
   fi
   echo
   echo "   日志: journalctl -u ${SVC} -f   或   tail -f ${APP}/logs/watch.log"

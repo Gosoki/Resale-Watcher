@@ -21,7 +21,10 @@ io_bound 的工作线程最多再几条，离 max_connections=151 很远。
     【不自动重试】INSERT price_log / watch_rule 不是幂等的，盲目重试会多出一行。
 """
 import contextlib
+import hashlib
+import hmac
 import re
+import secrets
 import statistics
 import threading
 import time
@@ -349,6 +352,26 @@ def all_settings() -> list[dict]:
             for k, (typ, default, note) in config.SETTINGS_SPEC.items()]
 
 
+_PW_ITER = 200_000
+
+
+def hash_password(plain: str) -> str:
+    """面板登录密码 → 「pbkdf2$次数$盐$哈希」。库里只存这个，设置页也不回显。"""
+    salt = secrets.token_hex(16)
+    h = hashlib.pbkdf2_hmac("sha256", plain.encode(), bytes.fromhex(salt), _PW_ITER).hex()
+    return f"pbkdf2${_PW_ITER}${salt}${h}"
+
+
+def check_password(plain: str, stored: str) -> bool:
+    """对一次密码。存的不是这个格式（被人手改坏了）一律不放行 —— 拿不准就别开门。"""
+    try:
+        algo, n, salt, h = stored.split("$")
+        got = hashlib.pbkdf2_hmac("sha256", plain.encode(), bytes.fromhex(salt), int(n)).hex()
+    except (ValueError, TypeError):
+        return False
+    return algo == "pbkdf2" and hmac.compare_digest(got, h)
+
+
 def save_setting(k: str, v) -> None:
     if k not in config.SETTINGS_SPEC:
         raise KeyError(f"未知设置项：{k}")
@@ -361,6 +384,8 @@ def save_setting(k: str, v) -> None:
         v = int(float(v)) if typ is int else (float(v) if typ is float else v)
     except (TypeError, ValueError):
         raise ValueError(f"{k} 需要 {typ.__name__}，收到 {v!r}") from None
+    if k == "panel_password" and v:
+        v = hash_password(str(v))           # 明文从不落库，哪条保存路径都一样
     execute("INSERT INTO app_setting (k, v, note, updated_at) VALUES (%s, %s, '', %s) "
             "ON DUPLICATE KEY UPDATE v = VALUES(v), updated_at = VALUES(updated_at)",
             (k, str(v), config.now()))

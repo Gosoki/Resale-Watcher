@@ -1,8 +1,9 @@
-"""面板登录（main.BasicAuth）。
+"""面板登录（main.BasicAuth + 设置项 panel_password）。
 
-【为什么要有】面板没有别的鉴权，190 上监听 0.0.0.0：内网里谁打开都能删规则（连同历史数据）、
-改推送地址，还能从设置页读出 Slack webhook 原文（password 输入框只是前端遮挡，值照样下发）。
+【默认没有密码】设置页里填了才要登录，10 秒内生效、不用重启；库里只存加盐哈希，设置页不回显。
+【为什么要有】190 上面板监听 0.0.0.0，没登录的话内网里谁打开都能删规则（连同历史数据）、改推送地址。
 """
+import base64
 import sys
 from pathlib import Path
 
@@ -14,24 +15,52 @@ from starlette.routing import Route  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
 import main  # noqa: E402
+from db import store  # noqa: E402
+
+HASH = store.hash_password("p@ss 日本")
 
 
-def _client():
+def _client(stored):
     inner = Starlette(routes=[Route("/", lambda r: PlainTextResponse("面板"))])
-    inner.add_middleware(main.BasicAuth, user="u", password="p@ss 日本")
+    inner.add_middleware(main.BasicAuth, stored=lambda: stored)
     return TestClient(inner)
 
 
-def test_没带账号或账号不对_一律401并要求登录():
-    c = _client()
+def _basic(user, pw):
+    return {"Authorization": "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()}
+
+
+def test_默认没设密码_谁都能进():
+    assert _client("").get("/").status_code == 200
+
+
+def test_设了密码_没带或不对一律401():
+    c = _client(HASH)
     r = c.get("/")
     assert r.status_code == 401 and r.headers["www-authenticate"].startswith("Basic")
-    assert c.get("/", auth=("u", "bad")).status_code == 401
-    assert c.get("/", auth=("x", "p@ss 日本")).status_code == 401
+    assert c.get("/", headers=_basic("x", "bad")).status_code == 401
+    assert c.get("/", headers={"Authorization": "Basic !!!"}).status_code == 401
 
 
-def test_账号对了照常放行_密码里有空格和非ASCII也行():
-    import base64
-    tok = base64.b64encode("u:p@ss 日本".encode()).decode()
-    r = _client().get("/", headers={"Authorization": f"Basic {tok}"})
-    assert r.status_code == 200 and r.text == "面板"
+def test_密码对了就放行_用户名随便填_空格和非ASCII也行():
+    c = _client(HASH)
+    for user in ("gosoki", "", "任意"):
+        r = c.get("/", headers=_basic(user, "p@ss 日本"))
+        assert r.status_code == 200 and r.text == "面板"
+
+
+def test_库里只存哈希_每次加盐不同_坏格式一律不放行():
+    assert "p@ss" not in HASH and HASH.startswith("pbkdf2$")
+    assert store.hash_password("p@ss 日本") != HASH, "要加盐"
+    assert store.check_password("p@ss 日本", HASH) and not store.check_password("p@ss", HASH)
+    assert not store.check_password("x", "明文密码") and not store.check_password("x", "")
+
+
+def test_保存设置时明文从不落库(monkeypatch):
+    got = []
+    monkeypatch.setattr(store, "execute", lambda sql, args=(): got.append(args))
+    store.save_setting("panel_password", "hunter2")
+    assert "hunter2" not in repr(got) and "pbkdf2$" in repr(got)
+    got.clear()
+    store.save_setting("panel_password", "")
+    assert got[0][1] == "", "清空＝取消登录，存空串"

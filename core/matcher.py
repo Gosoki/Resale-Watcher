@@ -13,6 +13,8 @@
 reject_reason 的先后顺序是有讲究的：把「永远不会翻身」的原因排在前面。
 一件因 excluded_title 被排掉的商品永远不会变合适，而 price_over 的降价后就会。
 """
+import re
+
 from core.normalize import norm, word_pairs, words
 
 # 描述没读到时写进 desc_warn 的标记。和真实的警示词区分开，面板和推送上都单独说明。
@@ -193,3 +195,18 @@ def too_cheap(row: dict, limit: int) -> bool:
     """
     pct = row.get("deal_pct")
     return bool(limit) and pct is not None and row.get("bid_count") is None and pct < limit
+
+
+def reserved_hint(title: str | None, pattern: str | None) -> bool:
+    """标题像是给某个买家预留的（「MA様 1/2」「〇〇様専用」「専用 5090Dv2」）。
+
+    【只提示，不参与判定】和 too_cheap 一样：推送和命中页加一句，商品照样命中、照样推。
+    pattern 来自设置 reserved_pattern，留空＝关；写错了（不是合法正则）也当关，不让一个
+    设置项把推送整个带崩。匹配的是原始标题，不走 norm() —— 归一化会把「*」和空格删掉。
+    """
+    if not pattern or not title:
+        return False
+    try:
+        return re.search(pattern, title) is not None
+    except re.error:
+        return False

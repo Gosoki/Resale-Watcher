@@ -72,6 +72,9 @@ class FakeStore:
     def update_source_state(self, *a, **k):
         pass
 
+    def live_ids_among(self, rule_id, source, ids):
+        return [i for i in ids if i in self.items and self.items[i]["status"] in ("on_sale", "trading")]
+
 
 class FakeSource:
     key = "fake"
@@ -141,6 +144,19 @@ def test_第一层就被丢弃的商品同样不该触发核实(monkeypatch):
                    pages=[_snap("m1", "NVIDIA V100 32GB")],      # 必含词不匹配 → keep=False
                    detail_result={"status": "on_sale", "price": 1, "name": "", "description": None})
     assert src.detail_calls == [], "keep=False 也是「这轮搜索见到过它」"
+
+
+def test_库里已有的商品标题改得不含关键词了_用新标题更新_判不合适(monkeypatch):
+    """它每轮都在搜索结果里，不算失踪、对账不碰；原先第 1 层直接跳过，库里那行就永远冻在
+    旧标题和旧的「合适」上（实测停了 18 天，还算在「在售命中」里）。新商品照旧不入库。"""
+    fs, src = _run(monkeypatch,
+                   items=[_item("m1", seen_ago_min=600)],
+                   pages=[_snap("m1", "XIKII FF04 ProArt ケース"), _snap("m9", "NVIDIA V100")],
+                   detail_result={"status": "on_sale", "price": 1, "name": "", "description": None})
+    assert fs.items["m1"]["matched"] == 0
+    assert fs.items["m1"]["last_seen_at"] > config.now() - timedelta(minutes=1)
+    assert "m9" not in fs.items, "第 1 层不要的新商品照旧不入库"
+    assert src.detail_calls == []
 
 
 # ---------------------------------------------------------------- 约定 2

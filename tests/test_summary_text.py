@@ -49,3 +49,9 @@ def test_成交页和命中页用同一个捡漏线函数():
     for fn in (real(ui.sold_view), real(ui.hits_view)):
         src = inspect.getsource(fn)
         assert "deal_line(rule, med)" in src, f"{fn.__name__} 没走 deal_line，两页会各说各的"
+
+
+def test_手动价高过预算上限要说出来():
+    """命中要先在预算内，于是命中的每一件都算捡漏、都推送。"""
+    out = deal_line({"deal_price": 600_000, "deal_ratio": 90, "price_max": 500_000}, 474_000)
+    assert out == "手动捡漏价 ¥600,000（比预算上限还高：命中的全算捡漏）"

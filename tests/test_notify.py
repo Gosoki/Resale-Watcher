@@ -675,3 +675,16 @@ def test_post把状态码分成瞬时和永久():
             assert e.transient is True, "网络错误是瞬时的"
     finally:
         notify.httpx.post = saved
+
+
+def test_疑似预留的要在标题后面说出来():
+    lines = notify.compose(RULE, item(name="MA様 1/2 124万円 ASUS ROG ASTRAL RTX 5090"), 820000,
+                           reserved_pattern=r"^.{0,15}?様").splitlines()
+    assert lines[2].startswith("⚠ 标题像是给某个买家预留的")
+    assert "预留" not in notify.compose(RULE, item(name="MA様 1/2"), 820000), "没给规则就不提示"
+
+
+def test_push_new把预留规则传进了正文():
+    sent, _, _ = run({}, {"notify_url": "u", "notify_on": "deal", "notify_max_per_round": 5,
+                          "reserved_pattern": "様"}, [item(name="MA様 RTX 5090")])
+    assert "预留" in sent[0][2]

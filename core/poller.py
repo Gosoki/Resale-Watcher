@@ -173,6 +173,7 @@ def scan_on_sale(src, rule: dict, prev_total: int | None = None) -> dict:
     seen: set[str] = set()
     stat = {"total": 0, "new": 0, "price_down": 0, "pages": 0}
     pages, truncated = _pages(src, rule, sold=False)
+    dropped: dict[str, tuple] = {}          # 第 1 层就不要的：item_id → (snap, verdict)
     # 【三个源通用的"解析悄悄坏了"判定】源自己能认出改版时会直接抛 SourceBroken
     # （ヤフオク 就是：页面说有 N 件却一件 ID 都拿不到）。但 JSON 接口换了字段名之类的情况，
     # 源那一层常常只会安静地返回空列表。不在这里拦住，下面的售出对账就会把库里所有在售商品
@@ -198,6 +199,7 @@ def scan_on_sale(src, rule: dict, prev_total: int | None = None) -> dict:
             seen.add(snap["item_id"])
             verdict = judge_snap(rule, snap)
             if not verdict["keep"]:
+                dropped[snap["item_id"]] = (snap, verdict)
                 continue                    # 关键词根本不匹配，按基线约定不入库
             res = store.upsert_item(rid, snap, verdict)
             if res["new"]:
@@ -206,6 +208,14 @@ def scan_on_sale(src, rule: dict, prev_total: int | None = None) -> dict:
                 stat["price_down"] += 1
                 log.info("[%s] 降价 %s ¥%s → ¥%s  %s", src.key, snap["item_id"],
                          f"{res['old_price']:,}", f"{snap['price']:,}", snap["name"][:40])
+
+    # 【库里已经有、只是标题改得不含关键词了的，照样更新】新商品不入库是基线约定，但老商品
+    # 原先也被这一层跳过：它每轮都在搜索结果里（所以不算失踪、对账不碰它），库里那一行却
+    # 永远冻在旧标题、旧价格、旧的「合适」上。实测 3 行停了 3〜18 天，其中一件还算在
+    # 「在售命中」里，只是靠 24 小时撤下才没出现在命中页。更新成新标题、判 no_keyword。
+    if dropped:
+        for iid in store.live_ids_among(rid, src.key, list(dropped)):
+            store.upsert_item(rid, *dropped[iid])
 
     if truncated:
         log.warning("[%s] 规则「%s」在售 %d 件，%d 页没扫全 —— 本轮跳过售出对账"

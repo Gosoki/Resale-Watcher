@@ -7,7 +7,9 @@
 不共享任何可变状态，所以不需要加锁 —— 唯一共享的是各数据源的客户端实例
 （sources.all_sources() 是进程内单例），每个实例自带一把锁保证本源串行发请求。
 """
+import base64
 import logging
+import secrets
 import sys
 import threading
 import time
@@ -49,6 +51,30 @@ def setup_logging(console: bool | None = None) -> None:
     # 「降价」「售出」「描述否决」淹掉。
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+
+class BasicAuth:
+    """面板的 HTTP Basic 登录。纯 ASGI 中间件，挡在 NiceGUI 的所有 HTTP 路由前面。
+
+    【只拦 HTTP，不拦 websocket】浏览器在 websocket 握手时带不带缓存的 Basic 凭据，各家不一致，
+    拦了可能把自己挡在外面。放过它也不留口子：NiceGUI 的 socket 连接要用页面里下发的
+    client_id，而拿到页面本身就得先过这一关。
+    """
+
+    def __init__(self, app, user: str, password: str):
+        self.app = app
+        self.token = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            got = dict(scope.get("headers") or []).get(b"authorization", b"").decode("latin-1")
+            if not secrets.compare_digest(got.encode(), self.token.encode()):
+                await send({"type": "http.response.start", "status": 401, "headers": [
+                    (b"www-authenticate", b'Basic realm="Resale Watcher", charset="UTF-8"'),
+                    (b"content-type", b"text/plain; charset=utf-8")]})
+                await send({"type": "http.response.body", "body": "需要登录".encode()})
+                return
+        await self.app(scope, receive, send)
 
 
 STARTUP_RETRY_SEC = (5, 15, 30, 60)
@@ -98,6 +124,12 @@ def main() -> None:
     app.on_shutdown(poller.release)
 
     webui.create()
+    if config.PANEL_USER and config.PANEL_PASSWORD:
+        app.add_middleware(BasicAuth, user=config.PANEL_USER, password=config.PANEL_PASSWORD)
+        log.info("面板已启用登录（用户 %s）", config.PANEL_USER)
+    elif config.WEB_HOST not in ("127.0.0.1", "localhost", "::1"):
+        log.warning("面板监听 %s 却没设 PANEL_USER / PANEL_PASSWORD —— 内网里谁都能改规则、"
+                    "读推送地址。在 .env 里填上这两项再重启", config.WEB_HOST)
     log.info("面板 http://%s:%d", config.WEB_HOST, config.WEB_PORT)
     ui.run(host=config.WEB_HOST, port=config.WEB_PORT, title="Resale Watcher",
            favicon="🔍", reload=False, show=False)

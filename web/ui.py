@@ -22,7 +22,7 @@ import config
 import sources
 from core import notify as push          # 【必须改名】本文件里的 notify() 是弹提示的
 from core import poller
-from core.matcher import explain, too_cheap
+from core.matcher import explain, reserved_hint, too_cheap
 from core.normalize import id_tokens
 from db import store
 
@@ -491,7 +491,11 @@ def deal_line(rule: dict, median) -> str:
         # 【手动价高过市价中位要说出来】那样一大半在售都会算「捡漏」、都会推到手机上。
         # 2026-10 四条规则的手动价全在中位数上下，推出去的 87 条里 51 条按现价算不低于市价中位 ——
         # 页面上只写「手动捡漏价 ¥X」的话看不出来。向上取整：高一点点也写 1%，不写成 0%。
-        if median and rule["deal_price"] > median:
+        if rule.get("price_max") and rule["deal_price"] > rule["price_max"]:
+            # 【高过预算上限就更极端了】命中要先在预算内，于是命中的每一件都算捡漏、都会推送 ——
+            # 2026-12 规则 2 填的就是 ¥60 万（上限 ¥50 万），面板上原先看不出来
+            line += "（比预算上限还高：命中的全算捡漏）"
+        elif median and rule["deal_price"] > median:
             line += f"（比市价中位还高 {-(-(rule['deal_price'] - median) * 100 // median)}%）"
         return line
     if median and rule.get("deal_ratio"):
@@ -1335,8 +1339,10 @@ def _hit_row(r: dict, rule: dict, marks: set, prevs: dict, twins: dict,
             stale = stale_hours(r)
             lost = warn_h > 0 and stale > warn_h        # 0＝不标失联，否则每一件都是「失联 0h」
             # 设置走 10 秒缓存，hits_view 开头刚读过，这里不会多查库
-            odd = too_cheap(r, store.get_settings().get("suspect_low_pct") or 0)
-            if (r["is_deal"] or odd or fresh or r["desc_warn"]
+            cfg = store.get_settings()
+            odd = too_cheap(r, cfg.get("suspect_low_pct") or 0)
+            held = reserved_hint(r["name"], cfg.get("reserved_pattern") or "")
+            if (r["is_deal"] or odd or held or fresh or r["desc_warn"]
                     or r["ship_from"] == TOKYO or dropped
                     or lost):
                 with ui.row().classes("items-center gap-2 flex-wrap mb-1"):
@@ -1355,6 +1361,11 @@ def _hit_row(r: dict, rule: dict, marks: set, prevs: dict, twins: dict,
                             "判不出它是卖掉了还是还挂着 —— "
                             f"下面的价格是 {stale:.0f} 小时前的，别当真。"
                             f"超过 {hide_h}h 会直接从这一页撤下")
+                    if held:
+                        ui.badge("疑似预留", color="pink").tooltip(
+                            "标题像是卖家给某个买家留的货（「〇〇様」「様専用」「専用 …」），"
+                            "多半轮不到你；拆成「1/2」「2/2」的，价格只是其中一份。"
+                            "只是提示，不影响命中和推送；规则在设置页「推送」里")
                     if odd:
                         # 【排在捡漏前面】和失联一样是「后面那个绿标先别全信」的意思
                         ui.badge("低得反常", color="pink").tooltip(
@@ -2420,6 +2431,22 @@ def _setting_note(it: dict) -> None:
         "text-xs text-gray-400 whitespace-pre-line leading-relaxed max-w-4xl break-words")
 
 
+def mask_url(url: str) -> str:
+    """推送地址只露主机名和末 4 位：够认出是哪一个，又拼不回原文。"""
+    from urllib.parse import urlsplit
+    url = (url or "").strip()
+    if not url:
+        return ""
+    host = urlsplit(url).netloc or "?"
+    return f"{host}/…{url[-4:]}" if len(url) > len(host) + 12 else f"{host}/…"
+
+
+def _clear_notify_url() -> None:
+    store.save_setting("notify_url", "")
+    settings_view.refresh()
+    notify("推送已关闭（推送地址已清空）。要恢复就把地址重新粘进去保存", type="warning")
+
+
 def _setting_row(it: dict, label: str, fields: dict) -> None:
     """设置页的一行。
 
@@ -2433,11 +2460,20 @@ def _setting_row(it: dict, label: str, fields: dict) -> None:
     with ui.element("div").classes("w-full border-t py-2"):
         if it["type"] == "str":
             if it["k"] == "notify_url":
-                # 【这是一把钥匙】谁拿到都能往你手机推东西。设置页整串明文摆着，
-                # 截图、共享屏幕、路过的人都看得到。遮住，要看再点眼睛。
-                comp = ui.input(label, value=it["v"], password=True,
-                                password_toggle_button=True) \
-                    .classes("w-full max-w-3xl").props(INPUT + ' autocomplete="off"')
+                # 【这是一把钥匙】谁拿到都能往你手机推东西。【原文一个字都不下发给浏览器】
+                # 原先是 password 输入框「遮住、要看再点眼睛」—— 那只是前端遮挡，值是元素的
+                # 一个属性，整串经 websocket 发到浏览器，开发者工具里、点一下眼睛都能看到。
+                # 现在框里永远是空的，只在提示里露主机名和末 4 位，够你认出是哪一个。
+                # 留空保存＝不改（见 settings_view.save）；要关掉推送点旁边的「关闭推送」。
+                cur = (it["v"] or "").strip()
+                with ui.row().classes("items-center gap-3 w-full max-w-3xl sm:flex-nowrap"):
+                    comp = ui.input(label, value="", placeholder=(
+                        f"已设置：{mask_url(cur)}　留空保存＝不改，要换就整串粘新的" if cur
+                        else "未设置（留空＝不推送）")) \
+                        .classes("grow").props(INPUT + ' autocomplete="off"')
+                    if cur:
+                        ui.button("关闭推送", on_click=_clear_notify_url).props(BTN_QUIET) \
+                            .tooltip("把推送地址清空：从此一个推送请求都不发，包括告警")
             else:
                 comp = ui.input(label, value=it["v"]).classes("w-full max-w-3xl").props(INPUT)
             _setting_note(it)
@@ -2475,10 +2511,14 @@ def settings_view() -> None:
         bad, bad_zero, negative = [], [], []
         for k, (comp, it) in fields.items():
             val = comp.value
-            # 【字符串项的空值是合法的】notify_url 留空就是"关掉推送"，
-            # 走下面那条 bad 分支会变成"跳过不写"，于是根本关不掉。
+            # 【字符串项的空值是合法的】notify_body 留空就是"按纯文本发"，
+            # 走下面那条 bad 分支会变成"跳过不写"，于是根本清不掉。
+            # 【notify_url 例外：留空＝不改】它的框从来不回填原文（见 _setting_row），
+            # 按空值写回的话，随手点一次「保存全部」就把推送关了。关推送走「关闭推送」按钮。
             if it["type"] == "str":
-                store.save_setting(k, val or "")
+                if k == "notify_url" and not (val or "").strip():
+                    continue
+                store.save_setting(k, (val or "").strip() if k == "notify_url" else (val or ""))
                 continue
             if val is not None and k in MUST_BE_POSITIVE:
                 try:

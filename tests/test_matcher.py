@@ -258,3 +258,20 @@ def test_终态的不再发请求刷新():
     assert store.LIVE == ("on_sale", "trading")
     assert "LIVE" in inspect.getsource(store.tracked_due), (
         "tracked_due 要按 LIVE 过滤，否则卖掉的商品每轮还会各花一个请求")
+
+
+def test_疑似预留_命中卖家给人留的货_不误中仕様同様専用配件():
+    """2026-12 库里 1842 个标题，默认正则命中 41 个、全是预留，其中 21 件被当捡漏推过。"""
+    import config
+    from core.matcher import reserved_hint
+    pat = config.SETTINGS_SPEC["reserved_pattern"][1]
+    for t in ("MA様 1/2 124万円　ASUS ROG ASTRAL RTX 5090", "優*愛様 GIGABYTE GeForce RTX5090",
+              "【レイ様専用】OMEN RTX 4090", "田中様ご専用 INNO3D RTX 5090", "渡辺さん専用5090",
+              "専用　5090Dv2 美品", "MSI GeForce RTX 5090 bnlm0816様", "RTX 4080s 専用"):
+        assert reserved_hint(t, pat), t
+    for t in ("MSI RTX5090 32G VENTUS 3X OC VD9001（新品同様）", "オリジナル水冷仕様 GeForce RTX 4090",
+              "Gainward RTX4090専用クーラー 部品交換や飾り物用", "EZDIY-FAB 12VHPWR 電源専用 PSUケーブル",
+              "RTX 5090 Founders Edition 本体 専用箱付き", "超絶OC仕様の限定生産モデル"):
+        assert not reserved_hint(t, pat), t
+    assert not reserved_hint("MA様", ""), "留空＝关"
+    assert not reserved_hint("MA様", "("), "正则写错当关，不能把推送带崩"

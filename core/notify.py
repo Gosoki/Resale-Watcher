@@ -26,7 +26,7 @@ import httpx
 
 import config
 import sources
-from core.matcher import DESC_UNREAD, too_cheap
+from core.matcher import DESC_UNREAD, reserved_hint, too_cheap
 from db import store
 
 log = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ def deadline(end) -> str:
 
 
 def compose(rule: dict, row: dict, median: int | None, final: bool = False,
-            suspect_pct: int = 0) -> str:
+            suspect_pct: int = 0, reserved_pattern: str = "") -> str:
     """一条提醒的正文。手机通知栏只看得见前两行，所以最要紧的信息必须在最前面。
 
     【价格在第一行】原先第一行是「🟢 捡漏 | 规则名」、价格在第三行 —— 通知栏里
@@ -70,7 +70,8 @@ def compose(rule: dict, row: dict, median: int | None, final: bool = False,
     的是「📉 再降」。头一个词必须和第一条不一样：其余部分几乎一模一样，不换的话
     你会以为是重复推送、顺手划掉。
 
-    suspect_pct 是设置里的 suspect_low_pct（见 core/matcher.too_cheap），0＝不提示。
+    suspect_pct 是设置里的 suspect_low_pct（见 core/matcher.too_cheap），0＝不提示；
+    reserved_pattern 是设置里的 reserved_pattern（见 core/matcher.reserved_hint），空＝不提示。
     """
     price, pct = row["price"], row.get("deal_pct")
     manual = rule.get("deal_price") or 0
@@ -99,6 +100,8 @@ def compose(rule: dict, row: dict, median: int | None, final: bool = False,
     # 2026-10 推出去的 87 条里有 27 条描述命中了マイニング/ジャンク/異音/動作未確認
     # 或者根本没读到，手机上一个字都看不出来，只有打开面板才知道。
     # 决定要不要立刻去抢的人，最需要的就是这一句。
+    if reserved_hint(row.get("name"), reserved_pattern):
+        lines.append("⚠ 标题像是给某个买家预留的（〇〇様 / 専用），多半轮不到你")
     if too_cheap(row, suspect_pct):
         lines.append(f"⚠ 只有市价的 {pct}%，低得反常 —— 先确认不是别的型号、笔记本、外接盒或配件")
     warn = row.get("desc_warn") or ""
@@ -246,7 +249,8 @@ def push_new(rule: dict) -> int:
             time.sleep(GAP)
         try:
             post(url, template, compose(rule, row, median, final=is_final,
-                                        suspect_pct=s.get("suspect_low_pct") or 0),
+                                        suspect_pct=s.get("suspect_low_pct") or 0,
+                                        reserved_pattern=s.get("reserved_pattern") or ""),
                  row.get("thumb_url") or "")
             sent += 1
         except Exception as e:              # noqa: BLE001 - 推送坏了不该影响抓取

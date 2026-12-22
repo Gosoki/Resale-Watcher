@@ -22,7 +22,7 @@ import config
 import sources
 from core import notify as push          # 【必须改名】本文件里的 notify() 是弹提示的
 from core import poller
-from core.matcher import explain, reserved_hint, too_cheap
+from core.matcher import explain, price_cap, reserved_hint, too_cheap
 from core.normalize import id_tokens
 from db import store
 
@@ -535,9 +535,9 @@ def deal_line(rule: dict, median) -> str:
         # 2026-10 四条规则的手动价全在中位数上下，推出去的 87 条里 51 条按现价算不低于市价中位 ——
         # 页面上只写「手动捡漏价 ¥X」的话看不出来。向上取整：高一点点也写 1%，不写成 0%。
         if rule.get("price_max") and rule["deal_price"] > rule["price_max"]:
-            # 【高过预算上限就更极端了】命中要先在预算内，于是命中的每一件都算捡漏、都会推送 ——
-            # 2026-12 规则 2 填的就是 ¥60 万（上限 ¥50 万），面板上原先看不出来
-            line += "（比预算上限还高：命中的全算捡漏）"
+            # 【高过预算上限：上限跟着它走】见 core/matcher.price_cap。说出来，不然「预算」
+            # 那一栏写着 ¥60 万、而规则里填的是 ¥50 万，会以为保存出了错
+            line += f"（高过你填的预算上限 {yen(rule['price_max'])}，上限已跟到这个价）"
         elif median and rule["deal_price"] > median:
             line += f"（比市价中位还高 {-(-(rule['deal_price'] - median) * 100 // median)}%）"
         return line
@@ -548,7 +548,8 @@ def deal_line(rule: dict, median) -> str:
 
 def budget_text(rule: dict) -> str:
     """价格区间。上限 0 是「不限」，不是 ¥0 —— 「预算 ¥500,000〜¥0」看着像配错了。"""
-    lo, hi = rule.get("price_min") or 0, rule.get("price_max") or 0
+    # 上限按判定实际用的那个写（手动捡漏价高过上限时跟着抬，见 core/matcher.price_cap）
+    lo, hi = rule.get("price_min") or 0, price_cap(rule)
     if hi:
         return f"{yen(lo)}〜{yen(hi)}"
     return f"{yen(lo)} 起，不限上限" if lo else "不限"

@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core.matcher import judge_snap  # noqa: E402
+from core.matcher import judge_snap, price_cap  # noqa: E402
 from core.normalize import norm, words  # noqa: E402
 from db import store  # noqa: E402
 
@@ -36,7 +36,7 @@ def replay(rule: dict, apply: bool) -> None:
         return
 
     print(f"=== #{rid} {rule['name']} ===")
-    print(f"    预算 ¥{rule['price_min']:,}〜¥{rule['price_max']:,}，库里 {len(rows)} 件\n")
+    print(f"    预算 ¥{rule['price_min']:,}〜¥{price_cap(rule):,}，库里 {len(rows)} 件\n")
 
     dist, flips = Counter(), []
     for r in rows:
@@ -66,7 +66,7 @@ def replay(rule: dict, apply: bool) -> None:
     ex = words(rule["exclude_any"])
     suspects = [r for r in rows
                 if r["_new"]["reject_reason"] == "excluded_title"
-                and rule["price_min"] <= r["price"] <= (rule["price_max"] or 10 ** 9)]
+                and rule["price_min"] <= r["price"] <= (price_cap(rule) or 10 ** 9)]
     print(f"\n  ⚠ 潜在误杀：预算内却被标题排除词拦下的 {len(suspects)} 件"
           f"{'（逐条核对下面命中的词对不对）' if suspects else ' —— 没有，排除词是干净的'}")
     for r in sorted(suspects, key=lambda r: -r["price"])[:15]:

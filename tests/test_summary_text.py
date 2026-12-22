@@ -51,7 +51,10 @@ def test_成交页和命中页用同一个捡漏线函数():
         assert "deal_line(rule, med)" in src, f"{fn.__name__} 没走 deal_line，两页会各说各的"
 
 
-def test_手动价高过预算上限要说出来():
-    """命中要先在预算内，于是命中的每一件都算捡漏、都推送。"""
-    out = deal_line({"deal_price": 600_000, "deal_ratio": 90, "price_max": 500_000}, 474_000)
-    assert out == "手动捡漏价 ¥600,000（比预算上限还高：命中的全算捡漏）"
+def test_手动价高过预算上限_上限跟着走_摘要两处都说清():
+    """不说的话「预算」那一栏写着 ¥60 万、规则里填的却是 ¥50 万，会以为保存出了错。"""
+    rule = {"deal_price": 600_000, "deal_ratio": 90, "price_min": 250_000, "price_max": 500_000}
+    assert deal_line(rule, 474_000) == "手动捡漏价 ¥600,000（高过你填的预算上限 ¥500,000，上限已跟到这个价）"
+    assert budget_text(rule) == "¥250,000〜¥600,000"
+    # 上限填 0（不限）的照样不限，不会被捡漏价「限」住
+    assert budget_text({"price_min": 0, "price_max": 0, "deal_price": 600_000}) == "不限"

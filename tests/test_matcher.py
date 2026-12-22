@@ -275,3 +275,21 @@ def test_疑似预留_命中卖家给人留的货_不误中仕様同様専用配
         assert not reserved_hint(t, pat), t
     assert not reserved_hint("MA様", ""), "留空＝关"
     assert not reserved_hint("MA様", "("), "正则写错当关，不能把推送带崩"
+
+
+
+def test_手动捡漏价高过预算上限时_上限跟着它走():
+    """规则 2 上限 ¥50 万、捡漏价 ¥60 万：一张 ¥55 万的 4090 原先先被判「超预算」，
+    根本轮不到和捡漏价比 —— 实测 10 件 ¥53.9 万〜¥59.9 万的就这么挡在外面。"""
+    from core.matcher import explain, price_cap
+    rule = {"include_all": "4090", "price_min": 250_000, "price_max": 500_000, "deal_price": 600_000}
+    assert price_cap(rule) == 600_000
+    assert judge_snap(rule, {"name": "RTX 4090", "price": 550_000})["matched"] == 1
+    v = judge_snap(rule, {"name": "RTX 4090", "price": 650_000})
+    assert v["reject_reason"] == "price_over"
+    assert "上限 ¥600,000（已跟到手动捡漏价）" in explain(rule, {"reject_reason": "price_over", "price": 650_000})
+    # 捡漏价在上限以内：上限照旧
+    assert price_cap(dict(rule, deal_price=400_000)) == 500_000
+    # 上限 0＝不限：不会被捡漏价反过来限住
+    assert price_cap(dict(rule, price_max=0)) == 0
+    assert judge_snap(dict(rule, price_max=0), {"name": "RTX 4090", "price": 2_000_000})["matched"] == 1

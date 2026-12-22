@@ -22,6 +22,20 @@ from core.normalize import norm, word_pairs, words
 DESC_UNREAD = "(描述未读到)"
 
 
+def price_cap(rule: dict) -> int:
+    """判定用的价格上限。0＝不限。
+
+    【手动捡漏价高过预算上限时，上限跟着它走】捡漏价的意思是「低于这个价我就要」，比预算上限
+    说得更明确。原先两者各管各的：规则 2 上限 ¥50 万、捡漏价 ¥60 万，一张 ¥55 万的 4090 先被
+    上限判成「超预算」，根本轮不到和捡漏价比 —— 捡漏价在 ¥50 万以上那一截等于没填。
+    实测当时有 10 件 ¥53.9 万〜¥59.9 万的 4090 就这么挡在外面。
+    库里存的上限不动：哪天把捡漏价调回 ¥50 万以下，上限自己回到 ¥50 万。
+    上限填 0（不限）的照样不限。
+    """
+    hi = rule.get("price_max") or 0
+    return max(hi, rule.get("deal_price") or 0) if hi else 0
+
+
 def judge_snap(rule: dict, snap: dict) -> dict:
     """用搜索结果里的信息做初筛（不含商品描述 —— 那要另发一次详情请求）。
 
@@ -77,7 +91,8 @@ def judge_snap(rule: dict, snap: dict) -> dict:
     price = snap.get("price") or 0
     if rule.get("price_min") and price < rule["price_min"]:
         return reject("price_under")
-    if rule.get("price_max") and price > rule["price_max"]:
+    cap = price_cap(rule)
+    if cap and price > cap:
         return reject("price_over")
 
     return {"keep": True, "matched": 1, "reject_reason": ""}
@@ -122,7 +137,9 @@ def explain(rule: dict, row: dict) -> str:
         return "、".join(hits[:4]) + ("…" if len(hits) > 4 else "")
 
     if reason == "price_over":
-        return f"¥{row['price']:,} ＞ 上限 ¥{rule.get('price_max', 0):,}"
+        cap = price_cap(rule)
+        lifted = cap > (rule.get("price_max") or 0)
+        return f"¥{row['price']:,} ＞ 上限 ¥{cap:,}" + ("（已跟到手动捡漏价）" if lifted else "")
 
     if reason == "price_under":
         return f"¥{row['price']:,} ＜ 下限 ¥{rule.get('price_min', 0):,}"

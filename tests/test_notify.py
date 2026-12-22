@@ -688,3 +688,12 @@ def test_push_new把预留规则传进了正文():
     sent, _, _ = run({}, {"notify_url": "u", "notify_on": "deal", "notify_max_per_round": 5,
                           "reserved_pattern": "様"}, [item(name="MA様 RTX 5090")])
     assert "预留" in sent[0][2]
+
+
+def test_同一件商品在别的规则下推过就不再推():
+    """「5090 单卡」和「5090 整机」会同时命中同一张卡，原先两条规则各推一遍（实测 3 件）。"""
+    from db import store
+
+    sql, _ = capture(store.pending_notify, 7, True, 0)
+    assert "o.rule_id <> item.rule_id" in sql and "o.notified_at IS NOT NULL" in sql
+    assert "o.source = item.source" in sql and "o.item_id = item.item_id" in sql

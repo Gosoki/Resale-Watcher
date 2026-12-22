@@ -64,3 +64,42 @@ def test_保存设置时明文从不落库(monkeypatch):
     got.clear()
     store.save_setting("panel_password", "")
     assert got[0][1] == "", "清空＝取消登录，存空串"
+
+
+def test_没带凭据的请求不去算哈希(monkeypatch):
+    """pbkdf2 一次几十毫秒；浏览器首次打开、扫描器、健康检查都不带凭据，每个都算一遍等于白卡事件循环。"""
+    called = []
+    monkeypatch.setattr(store, "check_password", lambda *a: called.append(a) or False)
+    c = _client(HASH)
+    assert c.get("/").status_code == 401
+    assert c.get("/", headers={"Authorization": "Bearer x"}).status_code == 401
+    assert called == []
+
+
+def test_读不到设置时不开门():
+    """默认值里密码是空的：拿它当真就是「库一抖，门就开」。"""
+    r = _client(None).get("/")
+    assert r.status_code == 503
+
+
+def test_库里的哈希被改坏也只是拒绝_不会让请求500():
+    assert not store.check_password("x", "pbkdf2$1$00$日本")
+
+
+def test_第一次读设置就失败_默认值不进缓存_还打上标记(monkeypatch):
+    saved_q, saved_cache = store.query, dict(store._settings_cache)
+    try:
+        store._settings_cache.update(at=0.0, data={})
+
+        def boom(sql, args=()):
+            raise RuntimeError("Can't connect to MySQL server")
+
+        store.query = boom
+        s = store.get_settings(force=True)
+        assert s["_degraded"] and s["panel_password"] == ""
+        assert store._settings_cache["data"] == {}, "进了缓存的话接下来 10 秒谁拿到的都是空密码"
+        assert main._stored_password() is None
+    finally:
+        store.query = saved_q
+        store._settings_cache.clear()
+        store._settings_cache.update(saved_cache)

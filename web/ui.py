@@ -67,21 +67,23 @@ DARK_CSS = (
     # 是 grep 过 ui.badge() 的调用点核出来的 —— 之前这里按色名想当然写过一轮，
     # 错了三条（把 orange 写成"已降价"、amber 写成"新上架"、red 写成"警示"）。
     ".q-badge.bg-green{background:#4ade80!important}"                        # 捡漏、曾是捡漏
-    ".q-badge.bg-orange{background:#fb923c!important}"                       # 新上架
-    ".q-badge.bg-amber{background:#facc15!important}"                        # 描述警示、交易中
-    ".q-badge.bg-grey{background:var(--rw-muted)!important}"                 # 中性：失联/已卖掉/已下架/停用
+    # 【2026-12 只留「捡漏」一枚实心】原先每枚都是实心亮底：一行里低得反常、捡漏、描述警示、
+    # 東京都、新上架五块色同时抢眼，真正决定「要不要动手」的绿标反而不突出。其余改成
+    # 浅色底 + 同色字 + 细描边（同一套色相，语义不变），字色取 -300 档，暗底上对比都过 7:1。
+    ".q-badge.bg-orange{background:rgba(251,146,60,.16)!important;color:#fdba74!important;box-shadow:inset 0 0 0 1px rgba(251,146,60,.34)}"   # 新上架
+    ".q-badge.bg-amber{background:rgba(250,204,21,.16)!important;color:#fde047!important;box-shadow:inset 0 0 0 1px rgba(250,204,21,.34)}"   # 描述警示、交易中
+    ".q-badge.bg-grey{background:rgba(154,154,163,.16)!important;color:#c4c4cc!important;box-shadow:inset 0 0 0 1px rgba(154,154,163,.34)}"   # 中性：失联/已卖掉/已下架/停用
     # 【是 blue-grey 不是 teal】「新发现」那枚写的是 color="blue-grey"，
     # 全项目没有一处 color="teal" —— 写成 .bg-teal 的话这条选不中任何元素，
     # 那枚徽标会独自留在 Quasar 原色 #607d8b 的白字上，还漏掉下面那条深字规则。
-    ".q-badge.bg-blue-grey{background:#60a5fa!important}"                    # 新发现
-    ".q-badge.bg-red{background:#f87171!important}"                          # 已降 ¥xxx
+    ".q-badge.bg-blue-grey{background:rgba(96,165,250,.16)!important;color:#93c5fd!important;box-shadow:inset 0 0 0 1px rgba(96,165,250,.34)}"   # 新发现
+    ".q-badge.bg-red{background:rgba(248,113,113,.16)!important;color:#fca5a5!important;box-shadow:inset 0 0 0 1px rgba(248,113,113,.34)}"   # 已降 ¥xxx
     # 【不用橙】「新上架」已经是橙，两个并排分不开，而语义正好相反（一个说快看，一个说先别信）
-    ".q-badge.bg-pink{background:#f472b6!important}"                         # 低得反常
+    ".q-badge.bg-pink{background:rgba(244,114,182,.16)!important;color:#f9a8d4!important;box-shadow:inset 0 0 0 1px rgba(244,114,182,.34)}"   # 低得反常、疑似预留
     # 【这半条和上面是同一个决定】Quasar 的 .q-badge{color:#fff} 是写死的白字，
     # 而上面这批背景亮度在 70%~83% —— amber 上白字只有 1.7:1、green 2.2:1，全线看不清。
     # 亮底一律改配深色前景。
-    ".q-badge.bg-green,.q-badge.bg-orange,.q-badge.bg-amber,.q-badge.bg-grey,"
-    ".q-badge.bg-blue-grey,.q-badge.bg-red,.q-badge.bg-purple,.q-badge.bg-pink{color:#18181b!important}"
+    ".q-badge.bg-green{color:#18181b!important}"
     # 【来源是标签，不是信号】メルカリ/ヤフオク 这类徽标回答的是"它在哪"，
     # 而捡漏/已降/新上架回答的是"要不要点进去"。两者同样是实心色块的话，
     # 一行里五六个色块抢注意力，真正的信号反而沉下去了。
@@ -143,7 +145,7 @@ DARK_CSS = (
     ".btn-muted:hover{opacity:1}"
     # 東京都 原先用 teal，和「捡漏」的绿是相邻色相，扫一眼分不开，而这俩语义
     # 完全不同（一个说地点、一个说机会）。换到紫档，和绿/橙/红/琥珀/灰都拉开。
-    ".q-badge.bg-purple{background:#a78bfa!important}"                       # 東京都
+    ".q-badge.bg-purple{background:rgba(167,139,250,.16)!important;color:#c4b5fd!important;box-shadow:inset 0 0 0 1px rgba(167,139,250,.34)}"   # 東京都
     # 【没有这一条，设置页那根 sticky 保存条是死代码】Quasar 的标签面板套了两层
     # 滚动容器：.q-tab-panels.q-panel-parent 是 overflow:hidden，里面每个
     # .q-panel 还带 class="scroll"（overflow:auto）。position:sticky 的偏移参照
@@ -369,6 +371,47 @@ DARK_CSS = (
     # 【只接 400 这一档】gray-300/500 在我们这儿是刻意的第三档（分区标题、
     # 设置项脚注），参考端信息密度没这么高、只有两档，接过去会把层级压平。
     ".text-gray-400{color:var(--rw-muted)}"
+    # ---------------------------------------------------------- 2026-12 视觉
+    # 【商品标题不再是一片亮蓝下划线】一页几十行全是蓝色下划线链接，标题读起来像一堵链接墙。
+    # 改成正文色、悬停才变蓝加下划线；点开过的变暗一档 —— 扫过一遍回来，看过哪几件一眼就知道。
+    "a.rw-item-title{color:var(--rw-text);text-decoration:none;font-weight:500;line-height:1.45}"
+    "a.rw-item-title:hover{color:var(--rw-accent);text-decoration:underline;"
+    "text-underline-offset:3px}"
+    "a.rw-item-title:visited{color:#a9a9b3}"
+    ".rw-price .text-lg{letter-spacing:-.01em}"
+    # 【手机上价格列挪到卡片底部一行】原先三列（图 96 / 正文 / 价格）硬挤在 400px 里，
+    # 正文只剩 130px：一个标题折成五六行，品相、发货地每项独占一行，一件商品要占半屏。
+    # 现在图缩到 72px、价格和「剔除 / 拉黑」排成底下一行，正文拿到整整两倍的宽度。
+    "@media (max-width:639px){"
+    ".rw-item{flex-wrap:wrap!important;column-gap:10px!important;row-gap:4px!important}"
+    ".rw-item .rw-thumb,.rw-item .rw-thumb>div{width:72px!important;height:72px!important}"
+    ".rw-item .rw-price{flex-basis:100%;flex-direction:row!important;flex-wrap:wrap;"
+    "align-items:baseline!important;column-gap:10px;padding-left:82px}"
+    ".rw-item .rw-price .rw-acts{margin-left:auto!important;margin-top:0!important}"
+    ".q-tab-panel{padding:10px 8px 40px}"
+    ".rw-kpi-value{font-size:19px!important}"
+    "}"
+    # 命中页顶上那一排概览数字
+    ".rw-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;"
+    "width:100%;margin:2px 0 4px}"
+    "@media (max-width:1023px){.rw-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}"
+    # 手机上三列、去掉小字说明：五块排成两行，不把捡漏汇总挤到第二屏去
+    "@media (max-width:639px){.rw-kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}"
+    ".rw-kpi{padding:8px 10px}.rw-kpi-sub{display:none}}"
+    ".rw-kpi{background:var(--rw-surface);border:1px solid var(--rw-line);"
+    "border-radius:var(--rw-radius);padding:10px 14px;min-width:0}"
+    ".rw-kpi-label{font-size:12px;color:var(--rw-muted);white-space:nowrap;overflow:hidden;"
+    "text-overflow:ellipsis}"
+    ".rw-kpi-value{font-size:22px;font-weight:650;line-height:1.3;white-space:nowrap}"
+    ".rw-kpi-sub{font-size:12px;color:var(--rw-muted);white-space:nowrap;overflow:hidden;"
+    "text-overflow:ellipsis}"
+    ".rw-kpi-ok{color:#4ade80}.rw-kpi-warn{color:#facc15}.rw-kpi-bad{color:#f87171}"
+    # 【设置页说明默认收成两行】原先每项底下一整段说明全摊开，整页四屏长的文字墙，
+    # 要找的那个数字框淹在里面。点一下展开，再点收起。
+    ".rw-note{cursor:pointer}"
+    ".rw-note.rw-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;"
+    "overflow:hidden}"
+    ".rw-note-more{font-size:12px;color:var(--rw-accent);cursor:pointer;user-select:none}"
     "</style>"
 )
 
@@ -726,7 +769,7 @@ def thumb_corners(r: dict, rule_id: int, marks: set, rule_name: str,
     tracked = r.get("tracked_at") is not None
     marked = (r["source"], r["item_id"]) in marks
     key = (r["source"], r["item_id"])
-    with ui.element("div").classes("relative shrink-0 w-24 h-24"):
+    with ui.element("div").classes("rw-thumb relative shrink-0 w-24 h-24"):
         if r["thumb_url"]:
             # 【ratio=1 不能省】q-img 的高度是按图片真实宽高比撑出来的，
             # Tailwind 的 h-24 管不住它（object-cover 是给原生 <img> 的，
@@ -935,10 +978,15 @@ def toolbar(desc: str):
 _DEAL_FILTER: dict[str, set] = {"rule": set(), "source": set()}
 
 
-def deal_visible(rule_id: int, source: str, sel: dict[str, set]) -> bool:
+def deal_visible(rule_id, source: str, sel: dict[str, set]) -> bool:
     """筛选规则：同一组里是「或」（选两条规则＝两条的都看），两组之间是「且」，
-    一组一个都没选＝这一组不筛。"""
-    return ((not sel["rule"] or rule_id in sel["rule"])
+    一组一个都没选＝这一组不筛。
+
+    rule_id 可以是一个 id，也可以是一组：同一件商品被两条规则命中时只占一行，
+    选了其中任何一条规则它都该露出来。
+    """
+    rids = {rule_id} if isinstance(rule_id, int) else set(rule_id)
+    return ((not sel["rule"] or bool(rids & sel["rule"]))
             and (not sel["source"] or source in sel["source"]))
 
 
@@ -950,10 +998,12 @@ def _deal_filter_bar(rows: list[dict], by_id: dict, boxes: list) -> None:
     两边的 ★ ⚑ 是靠 twins 联动的）。
     【只有一个选项的组不出现】只有一个平台有捡漏时，那个「平台」组点了等于没点。
     """
+    # 【按外框数，不按行数】同一件商品被两条规则命中时只占一个外框，两条规则各记一件
     counts: dict[str, dict] = {"rule": {}, "source": {}}
-    for r in rows:
-        counts["rule"][r["rule_id"]] = counts["rule"].get(r["rule_id"], 0) + 1
-        counts["source"][r["source"]] = counts["source"].get(r["source"], 0) + 1
+    for _box, rid, src in boxes:
+        for one in ({rid} if isinstance(rid, int) else rid):
+            counts["rule"][one] = counts["rule"].get(one, 0) + 1
+        counts["source"][src] = counts["source"].get(src, 0) + 1
     # 规则按规则页的顺序、平台按数据源注册顺序排，不按件数 —— 件数一变标签就换位置，
     # 手要去找它
     order = {"rule": [rid for rid in by_id if rid in counts["rule"]],
@@ -1026,8 +1076,24 @@ def _deals_summary(rules: list[dict], live: list[dict], cold: dict, marks: set, 
                   key=lambda r: (r["deal_pct"] if r["deal_pct"] is not None else 999, r["price"]))
     # 【剔除要排在撤下前面】理由见 drop_hidden
     kept = drop_hidden(rows, hidden)
-    n_hidden, rows = len(rows) - len(kept), kept
+    # 按商品数，不按行数：同一件被两条规则命中是两行，剔除的却是那一件
+    n_hidden = len({(r["source"], r["item_id"]) for r in rows}
+                   - {(r["source"], r["item_id"]) for r in kept})
+    rows = kept
     rows, dark = split_stale(rows, hide_h)
+    # 【同一件商品只占一行】规则之间会重叠：一张「パソコン工房で販売された」的 5090 同时过了
+    # 「单卡」和「整机」，原先汇总里一模一样的两张卡片上下挨着。留最划算的那一行（rows 已按
+    # 市价百分比排好），别的规则名挂在它的规则名后面。
+    also: dict[tuple, list[int]] = {}
+    uniq = []
+    for r in rows:
+        k = (r["source"], r["item_id"])
+        if k in also:
+            also[k].append(r["rule_id"])
+        else:
+            also[k] = []
+            uniq.append(r)
+    rows = uniq
 
     head = f"🟢 捡漏　{len(rows)} 件" if rows else "🟢 捡漏　暂时没有"
     cap = ["低于各自规则捡漏线的在售商品，按「市价的百分之多少」从低到高排"]
@@ -1057,14 +1123,79 @@ def _deals_summary(rules: list[dict], live: list[dict], cold: dict, marks: set, 
             for r in rows:
                 rule = by_id[r["rule_id"]]
                 # 每行包一层外框：筛选只切这个外框的显示，行本身不动（理由见 _deal_filter_bar）
+                more = also[(r["source"], r["item_id"])]
                 with ui.element("div").classes("min-w-0") as box:
                     _hit_row(r, rule, marks, prevs, twins, fresh_hours, cold[rule["id"]],
-                             warn_h, hide_h, show_rule=True)
-                boxes.append((box, r["rule_id"], r["source"]))
+                             warn_h, hide_h, show_rule=True,
+                             also=[by_id[x]["name"] for x in more])
+                boxes.append((box, {r["rule_id"], *more}, r["source"]))
         # 筛选条要排在列表上面，但得等行都建完、拿到外框之后才能建 —— 所以先占个位
         with filter_host:
             _deal_filter_bar(rows, by_id, boxes)
 
+
+
+def scan_lag(rules: list[dict], sstates: dict, now) -> tuple[list[str], object]:
+    """哪些「规则 × 源」好一阵没扫了，以及全站最近一次扫描的时间。
+
+    【「好一阵」按各自的节奏算】quick_min 7 分钟的规则 30 分钟没扫就不对劲，
+    而 30 分钟一轮的整机规则一小时没扫也正常 —— 取 3 个周期，至少 30 分钟。
+    只看启用的规则、它启用的源；从没扫过的不算（刚建的规则还没轮到）。
+    """
+    lag, latest = [], None
+    for rule in rules:
+        if not rule.get("enabled"):
+            continue
+        limit = timedelta(minutes=max(3 * (rule.get("quick_min") or 0), 30))
+        for src in sources.for_rule(rule):
+            at = (sstates.get((rule["id"], src.key)) or {}).get("last_scan_at")
+            if at is None:
+                continue
+            latest = at if latest is None or at > latest else latest
+            if now - at > limit:
+                lag.append(f"{rule['name']} · {src.name}")
+    return lag, latest
+
+
+def _overview(d: dict, rules: list[dict], hidden: set, hide_h: float) -> None:
+    """命中页顶上那一排数字：现在有几件能抢、今天进了多少新货、推了几条、抓取正不正常。
+
+    【为什么要这一排】打开面板的头两个问题是「有没有该动手的」和「它还在不在正常干活」。
+    原先前一个要数捡漏汇总的行，后一个要去规则页一行行看「上次扫描」—— 一排数字一眼就答完。
+    【口径和下面完全一致】同一份 live、同样剔掉「已剔除」和超过撤下时间没见到的；
+    同一件商品被两条规则命中只算一件（和捡漏汇总的去重一致）。
+    """
+    by_id = {r["id"]: r for r in rules}
+    rows, _ = split_stale(drop_hidden([r for r in d["live"] if r["rule_id"] in by_id], hidden), hide_h)
+    items = {(r["source"], r["item_id"]): r for r in rows}
+    deals = {(r["source"], r["item_id"]) for r in rows if r["is_deal"]}
+    now = config.now()
+    fresh = sum(1 for r in items.values() if now - r["first_seen_at"] < timedelta(hours=24))
+    lag, latest = scan_lag(rules, d["sstates"], now)
+
+    def tile(label: str, value: str, sub: str, tone: str = "", tip: str = "") -> None:
+        with ui.element("div").classes("rw-kpi") as box:
+            ui.label(label).classes("rw-kpi-label")
+            ui.label(value).classes("rw-kpi-value " + tone)
+            ui.label(sub).classes("rw-kpi-sub")
+        if tip:
+            box.tooltip(tip)
+
+    with ui.element("div").classes("rw-kpis"):
+        tile("捡漏", str(len(deals)), "低于捡漏线的在售", "rw-kpi-ok" if deals else "")
+        tile("在售命中", str(len(items)), f"{len(by_id)} 条规则合计")
+        tile("24 小时新进", str(fresh), "首次抓到的命中")
+        tile("今日推送", str(d["pushed"]), "含拍卖快结束提醒")
+        if latest is None:
+            tile("抓取", "还没扫过", "启动后第一轮跑完才有", "rw-kpi-warn")
+        elif lag:
+            tile("抓取", f"{len(lag)} 处滞后", "、".join(lag), "rw-kpi-warn",
+                 "超过 3 个扫描周期（至少 30 分钟）没扫到：\n" + "\n".join(lag)
+                 + "\n多半是那个源在被限流，规则页能看到具体报错")
+        else:
+            mins = int((now - latest).total_seconds() // 60)
+            tile("抓取", "正常", f"最近一次 {fmt_minutes(mins)}前" if mins else "刚刚扫过",
+                 "rw-kpi-ok")
 
 
 def _load_hits() -> dict:
@@ -1074,10 +1205,13 @@ def _load_hits() -> dict:
     is_deal 的再【跨规则】重排 —— 直接按分块顺序过滤的话最便宜的那件不会排最前。
     """
     live = store.live_matched()
+    today = config.now().replace(hour=0, minute=0, second=0, microsecond=0)
     return {"rules": store.get_rules(), "marks": store.marked_ids(),
             "hidden": store.hidden_ids(), "live": live,
             "prevs": store.prev_prices(live), "first_seen": store.first_seen_by_rule(),
-            "states": store.rule_states()}
+            "states": store.rule_states(),
+            # 下面两条给页顶那排概览数字用
+            "sstates": store.source_states(), "pushed": store.pushes_since(today)}
 
 
 # 【记住哪几个规则组是展开的】hits_view.refresh() 会把整页重建，expansion 是新元素，
@@ -1108,6 +1242,7 @@ def hits_view(host=None) -> None:
         earliest = d["first_seen"].get(rule["id"])
         cold[rule["id"]] = bool(earliest) and (config.now() - earliest) < timedelta(hours=fresh_hours)
 
+    _overview(d, rules, hidden, hide_h)
     _deals_summary(rules, d["live"], cold, marks, hidden, prevs, twins, fresh_hours, warn_h, hide_h)
 
     for rule in rules:
@@ -1293,7 +1428,7 @@ def _blocked_block() -> None:
 
 def _hit_row(r: dict, rule: dict, marks: set, prevs: dict, twins: dict,
              fresh_hours: int, cold_start: bool, warn_h: float, hide_h: float,
-             show_rule: bool = False) -> None:
+             show_rule: bool = False, also: list[str] = ()) -> None:
     """命中页的一行商品。
 
     【抽成函数是为了「捡漏汇总」能用同一套】汇总区和规则组里显示的是同一批商品，
@@ -1321,7 +1456,7 @@ def _hit_row(r: dict, rule: dict, marks: set, prevs: dict, twins: dict,
     #   正文列的 min-w-0 + 价格列的 shrink-0 见下面，是同一件事的另一半：
     #   flex 子项默认 min-width:auto，不写 min-w-0 的话正文列会被内容
     #   撑到超过容器宽度，把右边挤没
-    with ui.row().classes("items-start w-full gap-3 border-t py-2 sm:flex-nowrap"):
+    with ui.row().classes("rw-item items-start w-full gap-3 border-t py-2 sm:flex-nowrap"):
         # 96px：正文列在「徽标+标题两行+拍卖提示+品相行」时约 90px 高，
         # 图跟着长到差不多，两边才齐。64px 时右边明显空一块，
         # 看起来就像行距被撑开了。
@@ -1384,7 +1519,8 @@ def _hit_row(r: dict, rule: dict, marks: set, prevs: dict, twins: dict,
                         # 【汇总区必须标规则名】它把四条规则的商品混在一起排，
                         # 不标的话「¥50万算捡漏吗」这个问题没法回答 ——
                         # 4090 单卡的线是 40 万，5090 整机的线是 110 万。
-                        ui.label(rule.get("name", "?")).classes("text-xs text-gray-400")
+                        ui.label("、".join([rule.get("name", "?"), *also])).classes(
+                            "text-xs text-gray-400")
                     if dropped:
                         # 【降价属于徽标不属于小字】它和捡漏/新上架是同一类
                         # 信息：决定你要不要点进去。摆在最下面那行灰字里，
@@ -1428,7 +1564,7 @@ def _hit_row(r: dict, rule: dict, marks: set, prevs: dict, twins: dict,
             # 标题【不截断】，长了就换行（break-words 让超长的连续
             # 字符串——比如日文长串型号——也能断开，不会撑破容器）
             ui.link(r["name"], item_url(r["source"], r["item_id"]),
-                    new_tab=True).classes("font-medium break-words")
+                    new_tab=True).classes("rw-item-title break-words")
             note, color = auction_note(r)
             if note:
                 ui.label(note).classes(f"text-xs {color}")
@@ -1461,7 +1597,7 @@ def _hit_row(r: dict, rule: dict, marks: set, prevs: dict, twins: dict,
         # self-stretch：和正文列一样撑满卡片高度，下面拉黑按钮的 mt-auto
         # 才能把它压到底 —— 否则它悬在半空，和左边那行小字不在同一条基线上。
         with ui.column().classes(
-                "gap-0 items-end shrink-0 whitespace-nowrap self-stretch"):
+                "rw-price gap-0 items-end shrink-0 whitespace-nowrap self-stretch"):
             # 来源放在价格正上方：这两个信息是一起看的 ——
             # 同一个价格在哪个平台，直接决定你怎么去买
             ui.label(yen(r["price"])).classes("text-lg font-bold")
@@ -1478,7 +1614,7 @@ def _hit_row(r: dict, rule: dict, marks: set, prevs: dict, twins: dict,
             # 【两个挨着放是有意的】它们长得像、作用范围差一个数量级：
             # 剔除只管眼前这一条，拉黑是【所有规则、所有源】下这个卖家的全部商品。
             # 并排摆着、一个灰一个红，按之前先看清自己在按哪个。
-            with ui.row().classes("items-center gap-1 mt-auto"):
+            with ui.row().classes("rw-acts items-center gap-1 mt-auto"):
                 # 【必须用默认参数绑死 row/rn】r 和 rule 是循环变量，直接引用的话
                 # 等你点下去时早就指向最后一件商品了 —— 每个按钮剔除同一件。
                 ui.button(
@@ -1592,7 +1728,7 @@ def track_view() -> None:
 def _track_row(r: dict, rule: dict, st: dict, marks: set, prevs: dict,
                twins: dict) -> None:
     """布局和命中页同一套，理由见那边的注释。"""
-    with ui.row().classes("items-start w-full gap-3 border-t py-2 sm:flex-nowrap"):
+    with ui.row().classes("rw-item items-start w-full gap-3 border-t py-2 sm:flex-nowrap"):
         # 和命中页同一颗星：这里它一定是实心的，点一下就是取消追踪
         thumb_corners(r, r["rule_id"], marks, rule.get("name", ""), twins=twins)
         with ui.column().classes("gap-0 flex-1 min-w-0 leading-snug self-stretch"):
@@ -1616,7 +1752,7 @@ def _track_row(r: dict, rule: dict, st: dict, marks: set, prevs: dict,
                     ui.badge(TOKYO, color="purple")
                 ui.label(rule.get("name", "?")).classes("text-xs text-gray-400")
             ui.link(r["name"], item_url(r["source"], r["item_id"]),
-                    new_tab=True).classes("font-medium break-words")
+                    new_tab=True).classes("rw-item-title break-words")
             note, color = auction_note(r)
             if note:
                 ui.label(note).classes(f"text-xs {color}")
@@ -1633,7 +1769,7 @@ def _track_row(r: dict, rule: dict, st: dict, marks: set, prevs: dict,
                 if r["ship_from"]:
                     ui.label(f"发货 {r['ship_from']}")
         with ui.column().classes(
-                "gap-0 items-end shrink-0 whitespace-nowrap self-stretch"):
+                "rw-price gap-0 items-end shrink-0 whitespace-nowrap self-stretch"):
             ui.label(yen(r["price"])).classes("text-lg font-bold")
             if r["deal_pct"]:
                 ui.label(f"市价的 {r['deal_pct']}%").classes(
@@ -1671,7 +1807,7 @@ def marks_view() -> None:
 def _mark_row(m: dict) -> None:
     """布局和命中页同一套，理由见那边的注释。"""
     live = m["live"]
-    with ui.row().classes("items-start w-full gap-3 border-t py-2 sm:flex-nowrap"):
+    with ui.row().classes("rw-item items-start w-full gap-3 border-t py-2 sm:flex-nowrap"):
         # 这一页上的旗一定是实心的，点一下就是取消标记。
         # rule_id 传 0：star=False 时它用不到（追踪才需要规则维度）。
         thumb_corners(m, 0, {(m["source"], m["item_id"])}, m["rule_name"], star=False)
@@ -1688,7 +1824,7 @@ def _mark_row(m: dict) -> None:
                 if m["rule_name"]:
                     ui.label(m["rule_name"]).classes("text-xs text-gray-400")
             ui.link(m["name"], item_url(m["source"], m["item_id"]),
-                    new_tab=True).classes("font-medium break-words")
+                    new_tab=True).classes("rw-item-title break-words")
             # 【备注是这一页的重点】"以后好查"靠的就是它：过两个月回来看，
             # 光有标题和价格想不起来当初为什么标它。
             # 保存键放进 append 插槽，理由同命中页的捡漏价输入框。
@@ -1703,7 +1839,7 @@ def _mark_row(m: dict) -> None:
                     "gap-3 text-xs text-gray-400 items-center mt-auto pt-1"):
                 ui.label(f"{m['marked_at']:%Y-%m-%d %H:%M} 标记")
         with ui.column().classes(
-                "gap-0 items-end shrink-0 whitespace-nowrap self-stretch"):
+                "rw-price gap-0 items-end shrink-0 whitespace-nowrap self-stretch"):
             ui.label(yen(m["price"])).classes("text-lg font-bold")
             ui.label("标记时").classes("text-xs text-gray-500")
             # 现价只在【和当初不一样】时才显示 —— 一样的时候多写一行纯噪音
@@ -1721,7 +1857,81 @@ def _load_sold() -> dict:
     """成交页要的数据，5 条 SQL 取完（原先 14 条：每条规则 3 条）。"""
     return {"rules": store.get_rules(), "marks": store.marked_ids(),
             "states": store.rule_states(), "tracked": store.sold_tracked_all(),
-            "samples": store.sold_samples_recent(80)}
+            "samples": store.sold_samples_recent(80),
+            # 分布图上要把「现在挂着的」和「以前成交的」画在一起比
+            "live": store.live_matched()}
+
+
+# 平台在图上的颜色：和各平台自己的品牌色无关，只求三种一眼分得开、暗底上都够亮
+SOURCE_COLOR = {"mercari": "#f87171", "yahoo_flea": "#facc15", "yahoo_auction": "#60a5fa"}
+# 「跟到成交」默认先画这么多件，其余点一下再画 —— 实测规则 1 一条就有 196 件，
+# 全画出来成交页要 6700 多个元素、渲染 0.7 秒，而且还在一天天变长
+SOLD_FIRST = 10
+
+
+def _sold_chart(rule: dict, samples: list[dict], live: list[dict], med) -> None:
+    """一条规则的价格分布：成交点（按平台分色）+ 中位线 + 捡漏线 + 现在挂着的命中。
+
+    【成交页原先说「看分布」却没有图】只有一行「成交 36 件 ¥50 万〜¥158 万」和一长串卡片，
+    分布得靠自己在脑子里拼。把在售命中也画上（右边那一列空心菱形），
+    「现在挂的这些价，放在成交记录里算高还是低」一眼就看出来。
+    """
+    series = []
+    for key, color in SOURCE_COLOR.items():
+        pts = [[f"{x['sold_at']:%Y-%m-%dT%H:%M:%S}", x["price"], x["sample_kind"]]
+               for x in samples if x["source"] == key and x["sold_at"]]
+        if pts:
+            series.append({"name": f"{source_name(key)} 成交", "type": "scatter", "data": pts,
+                           "symbolSize": 9, "itemStyle": {"color": color, "opacity": .85}})
+    now = f"{config.now():%Y-%m-%dT%H:%M:%S}"
+    if live:
+        series.append({"name": "在售命中", "type": "scatter", "symbol": "diamond", "symbolSize": 10,
+                       "data": [[now, r["price"], "在售"] for r in live],
+                       "itemStyle": {"color": "transparent", "borderColor": "#e8e8ea",
+                                     "borderWidth": 1.5}})
+    lines = []
+    if med:
+        lines.append({"yAxis": med, "name": "中位",
+                      "lineStyle": {"color": "#9a9aa3", "type": "dashed"},
+                      # 中位标在左端、捡漏线标在右端：两条线常常挨得很近，标在同一头会叠成一团
+                      "label": {"formatter": f"中位 {yen(med)}", "color": "#9a9aa3",
+                                "position": "insideStartTop"}})
+    deal = rule.get("deal_price") or (med * rule["deal_ratio"] // 100
+                                      if med and rule.get("deal_ratio") else 0)
+    if deal:
+        lines.append({"yAxis": deal, "name": "捡漏线",
+                      "lineStyle": {"color": "#4ade80", "type": "dashed"},
+                      "label": {"formatter": f"捡漏线 {yen(deal)}", "color": "#4ade80",
+                                "position": "insideEndTop"}})
+    if lines and series:
+        series[0]["markLine"] = {"symbol": "none", "silent": True, "data": lines,
+                                 "label": {"fontSize": 11}}
+    axis = {"axisLine": {"lineStyle": {"color": "#3a3a42"}},
+            "axisLabel": {"color": "#9a9aa3"}, "splitLine": {"lineStyle": {"color": "#2f2f36"}}}
+    ui.echart({
+        "backgroundColor": "transparent",
+        "animation": False,
+        "grid": {"left": 8, "right": 16, "top": 30, "bottom": 8, "containLabel": True},
+        # 单行可滚动：手机上四个图例折成两行会压到图上
+        "legend": {"type": "scroll", "top": 0, "left": 0, "right": 0,
+                   "textStyle": {"color": "#9a9aa3"}, "itemWidth": 10, "itemHeight": 10,
+                   "pageTextStyle": {"color": "#9a9aa3"}},
+        "tooltip": {"trigger": "item", "backgroundColor": "#2f2f36", "borderColor": "#3a3a42",
+                    "textStyle": {"color": "#e8e8ea", "fontSize": 12},
+                    ":formatter": "p => p.seriesName + (p.value[2] === 'tracked' ? '（跟到成交）' : '') "
+                                  "+ '<br>' + (p.value[2] === '在售' ? '现在挂着' : "
+                                  "new Date(p.value[0]).toLocaleString('ja-JP', {month: '2-digit', "
+                                  "day: '2-digit', hour: '2-digit', minute: '2-digit'})) "
+                                  "+ '　¥' + p.value[1].toLocaleString()"},
+        # 右边留半天的空：在售那一列菱形画在「现在」，不留空就压在边框上
+        "xAxis": {"type": "time", **axis, "splitLine": {"show": False},
+                  "axisLabel": {"color": "#9a9aa3", "formatter": "{MM}-{dd}"},
+                  ":max": "v => v.max + 12 * 3600 * 1000"},
+        "yAxis": {"type": "value", "scale": True, **axis,
+                  "axisLabel": {"color": "#9a9aa3",
+                                ":formatter": "v => '¥' + (v / 10000).toFixed(v % 10000 ? 1 : 0) + '万'"}},
+        "series": series,
+    }).classes("w-full h-64 mt-1")
 
 
 # 【@ui.refreshable 必须挂在画界面的那个函数上，不能挂在取数的 _load_* 上】
@@ -1753,10 +1963,12 @@ def sold_view() -> None:
         return
 
     marks = d["marks"]
+    hide_h = store.get_settings()["stale_hide_hours"]
     for rule in rules:
         rid = rule["id"]
         st = d["states"].get(rid) or store.STATE_DEFAULT
         med = st["median_price"]
+        live, _ = split_stale([r for r in d["live"] if r["rule_id"] == rid], hide_h)
         # 【必须加 matched = 1】不加的话这一页会混进被规则判掉的货：
         # 部品取り、GPUなし、纯散热器、笔记本 —— 实测 19 件里有 13 件是这类，
         # 价格从 ¥1,600 到 ¥14,000。它们和你要的卡不是一个东西，
@@ -1779,8 +1991,10 @@ def sold_view() -> None:
         line = deal_line(rule, med)
         if line:
             cap.append(line)
+        n_tr = (f"{len(tracked)}+" if len(tracked) >= store.SOLD_TRACKED_MAX
+                else str(len(tracked)))
         head = f"{rule['name']}　成交样本 {len(samples)} 件" + (
-            f"　🔗 跟到成交 {len(tracked)} 件" if tracked else "")
+            f"　🔗 跟到成交 {n_tr} 件" if tracked else "")
 
         with ui.expansion(head, caption="　·　".join(cap), value=True) \
                 .classes(CARD).props("header-class=text-base"):
@@ -1789,6 +2003,8 @@ def sold_view() -> None:
                          f"{rule['sold_scan_hours']} 小时跑一次，跑过之后这里才有东西。"
                          ).classes("text-gray-400 text-sm")
                 continue
+            if samples or live:
+                _sold_chart(rule, samples, live, med)
 
             if not tracked:
                 # 【没有「跟到成交」的时候也要说一句话】成交样本只汇总进上面那行摘要
@@ -1803,15 +2019,30 @@ def sold_view() -> None:
             if tracked:
                 ui.label("我们一路跟到成交的（拉过详情、过了完整规则，信息最全）") \
                     .classes("text-sm text-gray-400 mt-1")
-                with ui.element("div").classes(
-                        "grid grid-cols-1 xl:grid-cols-2 gap-x-6 w-full"):
-                    for r in tracked:
+                grid = ui.element("div").classes("grid grid-cols-1 xl:grid-cols-2 gap-x-6 w-full")
+                with grid:
+                    for r in tracked[:SOLD_FIRST]:
                         _sold_row(r, med, marks, rule["name"])
+                rest = tracked[SOLD_FIRST:]
+                if rest:
+                    # 【其余的点了再画】理由见 SOLD_FIRST。按钮画完就删，不留一个「收起」——
+                    # 要收起整块，点规则那一行的折叠就是
+                    holder: list = []
+
+                    def more(_=None, rest=rest, grid=grid, med=med, rn=rule["name"],
+                             holder=holder) -> None:
+                        with grid:
+                            for r in rest:
+                                _sold_row(r, med, marks, rn)
+                        holder[0].delete()
+
+                    holder.append(ui.button(f"显示更早的 {len(rest)} 件", on_click=more)
+                                  .props(BTN_QUIET).classes("mt-2"))
 
 
 def _sold_row(r: dict, med: int | None, marks: set, rule_name: str) -> None:
     """一件跟到成交的商品。布局和命中页同一套，理由见那边的注释。"""
-    with ui.row().classes("items-start w-full gap-3 border-t py-2 sm:flex-nowrap"):
+    with ui.row().classes("rw-item items-start w-full gap-3 border-t py-2 sm:flex-nowrap"):
         # star=False：已经卖掉的东西追踪它没意义（不会再刷新），
         # 但把"这个货色什么价成交的"记一笔很有意义 —— 所以只留标记旗。
         thumb_corners(r, r["rule_id"], marks, rule_name, star=False)
@@ -1830,7 +2061,7 @@ def _sold_row(r: dict, med: int | None, marks: set, rule_name: str) -> None:
                     ui.badge("曾是捡漏", color="green").tooltip(
                         "它在售时低于捡漏线 —— 也就是这个价位确实有人接")
             ui.link(r["name"], item_url(r["source"], r["item_id"]),
-                    new_tab=True).classes("font-medium break-words")
+                    new_tab=True).classes("rw-item-title break-words")
             with ui.row().classes(
                     "gap-3 text-xs text-gray-400 items-center mt-auto pt-1"):
                 ui.label(f"{r['sold_at']:%m-%d %H:%M} 成交" if r["sold_at"] else "成交时间未知")
@@ -1840,7 +2071,7 @@ def _sold_row(r: dict, med: int | None, marks: set, rule_name: str) -> None:
                 if r["price"] < r["first_price"]:
                     ui.label(f"从 {yen(r['first_price'])} 降了 "
                              f"{yen(r['first_price'] - r['price'])} 才卖掉").classes("text-red-400")
-        with ui.column().classes("gap-0 items-end shrink-0 whitespace-nowrap"):
+        with ui.column().classes("rw-price gap-0 items-end shrink-0 whitespace-nowrap"):
             ui.label(yen(r["price"])).classes("text-lg font-bold")
             if med:
                 ui.label(f"市价的 {r['price'] * 100 // med}%").classes("text-xs text-gray-400")
@@ -1882,9 +2113,12 @@ def all_view(rule_id: int | None, reason: str, q: str = "") -> None:
 
     ui.label(f"{len(rows)} 件（最多显示 300 件，按发现时间倒序）").classes("text-sm text-gray-400")
     tbl = ui.table(
+        # 【2026-12 从 8 列收成 4 列，标题放第一列】原先标题是最后一列、被前面七列挤到只剩
+        # 一指宽，一个标题折成五六行；手机上更是整列被切到视口外，只看得见「规则」「来源」。
+        # 这一页是拿来对「哪个词把它判掉的」，标题和原因才是主角：规则 / 来源 / 状态
+        # 收成标题下面一行小字，「判定」和「具体原因」合成一格。
         columns=[
-            {"name": "rule", "label": "规则", "field": "rule", "align": "left"},
-            {"name": "src", "label": "来源", "field": "src", "align": "left", "sortable": True},
+            {"name": "name", "label": "商品（点标题打开商品页）", "field": "name", "align": "left"},
             # 【放原始数字，不放格式化字符串】Quasar 的默认排序先判 isNumber，
             # 拿到 "¥1,188,800" 这种字符串就退化成字典序 —— 升序会排成
             # ¥1,188,800 < ¥12,000 < ¥2,000，最贵的跑到最前面。
@@ -1892,13 +2126,7 @@ def all_view(rule_id: int | None, reason: str, q: str = "") -> None:
             # 显示交给下面的 body-cell-price 插槽。
             {"name": "price", "label": "价格", "field": "price", "align": "right", "sortable": True},
             {"name": "reason", "label": "判定", "field": "reason", "align": "left", "sortable": True},
-            {"name": "detail", "label": "具体原因", "field": "detail", "align": "left"},
-            {"name": "status", "label": "状态", "field": "status", "align": "left"},
-            # 【卖家列必须排在标题前面】标题是贪婪列（没给宽度，吃掉剩余空间），
-            # 把卖家放它后面的话，整列会被挤出视口 —— 那一页的拉黑按钮就点不到了，
-            # 而且表格横向滚动条在暗色下几乎看不见，人根本不知道右边还有东西。
             {"name": "act", "label": "卖家", "field": "act", "align": "left"},
-            {"name": "name", "label": "标题（点击打开商品页）", "field": "name", "align": "left"},
         ],
         rows=[{
             "id": f"{r['source']}-{r['item_id']}-{r['rule_id']}",
@@ -1919,10 +2147,11 @@ def all_view(rule_id: int | None, reason: str, q: str = "") -> None:
             # 【按钮的文案和可点性在这里算好】插槽模板每行只实例化一份同样的元素，
             # Python 侧没法逐行控制，所以条件得预先算成行数据、模板里只做绑定。
             "act": _act_label(r, blocked),
+            "ok": bool(r["matched"]),
             "can_bl": _can_blacklist(r, blocked),
         } for r in rows],
         row_key="id", pagination=50,
-    )
+    ).classes("w-full")
     # 【两个 add_slot 必须分开写】Element.add_slot() 返回的是 Slot 不是 Element，
     # 链式接第二个 add_slot 会 AttributeError: 'Slot' object has no attribute 'add_slot'
     tbl.add_slot("body-cell-price", r'''
@@ -1935,9 +2164,19 @@ def all_view(rule_id: int | None, reason: str, q: str = "") -> None:
     # 这一页正是用来核对「是哪个词把它判掉的」，而被切掉的往往就是那个词。
     # 所以让它折行而不是省略：宁可行高不齐，也不能把判定依据藏起来。
     tbl.add_slot("body-cell-name", r'''
-        <q-td :props="props" style="white-space:normal;max-width:34rem">
+        <q-td :props="props" style="white-space:normal;min-width:16rem;max-width:40rem">
           <a :href="props.row.link" target="_blank" rel="noopener noreferrer"
-             class="text-blue-400 hover:underline break-words">{{ props.value }}</a>
+             class="rw-item-title break-words">{{ props.value }}</a>
+          <div class="text-xs text-gray-400 mt-1">
+            {{ props.row.rule }} · {{ props.row.src }} · {{ props.row.status }}
+          </div>
+        </q-td>
+    ''')
+    # 判定一行、具体原因一行：原因是这一页的重点，但它比判定长得多，并排放会把判定挤没
+    tbl.add_slot("body-cell-reason", r'''
+        <q-td :props="props" style="white-space:normal;min-width:11rem;max-width:22rem">
+          <div :class="props.row.ok ? 'text-green-400' : ''">{{ props.value }}</div>
+          <div class="text-xs text-gray-400">{{ props.row.detail }}</div>
         </q-td>
     ''')
     # 【这一格用 NiceGUI 元素，不用裸 HTML】上面两个插槽是纯展示，裸模板就够了；
@@ -2427,8 +2666,21 @@ def _setting_note(it: dict) -> None:
     # 说明里有换行（推送那几项列了各家的地址格式），预留换行才看得清。
     # break-words：说明里有 "(1440 / quick_min)" 这种断不开的串，
     # 手机宽度下会把整行顶出视口右边
-    ui.label(it["note"]).classes(
-        "text-xs text-gray-400 whitespace-pre-line leading-relaxed max-w-4xl break-words")
+    note = it["note"] or ""
+    lbl = ui.label(note).classes(
+        "rw-note text-xs text-gray-400 whitespace-pre-line leading-relaxed max-w-4xl break-words")
+    # 【长的默认收成两行】原先每项底下整段说明全摊开，设置页四屏长，要找的数字框淹在文字里。
+    # 短说明（一两句）原样显示 —— 收起来再让人点一下展开，纯属多此一举。
+    if len(note) > 90 or note.count("\n") > 1:
+        lbl.classes("rw-clamp")
+        more = ui.label("展开说明 ▾").classes("rw-note-more")
+
+        def flip(_=None, lbl=lbl, more=more) -> None:
+            lbl.classes(toggle="rw-clamp")
+            more.text = "展开说明 ▾" if "rw-clamp" in lbl.classes else "收起 ▴"
+
+        lbl.on("click", flip)
+        more.on("click", flip)
 
 
 def mask_url(url: str) -> str:
@@ -2439,6 +2691,20 @@ def mask_url(url: str) -> str:
         return ""
     host = urlsplit(url).netloc or "?"
     return f"{host}/…{url[-4:]}" if len(url) > len(host) + 12 else f"{host}/…"
+
+
+def _kick_other_sessions() -> None:
+    """刚设了（或换了）登录密码：让别的已经打开着的面板页重新加载一次。
+
+    【为什么要踢】登录只拦 HTTP。设密码之前就开着的标签页靠 websocket 一直连着，照样能点
+    任何按钮（包括「取消登录」）—— 「设了密码就要登录」对它们不成立。重新加载就会重新走
+    一遍 HTTP、吃到登录框。自己这一页不踢：正在设密码的就是你。
+    """
+    from nicegui import Client
+    me = ui.context.client
+    for c in list(Client.instances.values()):
+        if c is not me and c.has_socket_connection:
+            c.run_javascript("location.reload()")
 
 
 def _clear_panel_password() -> None:
@@ -2525,6 +2791,7 @@ def settings_view() -> None:
 
     def save() -> None:
         bad, bad_zero, negative = [], [], []
+        kick = False
         for k, (comp, it) in fields.items():
             val = comp.value
             # 【字符串项的空值是合法的】notify_body 留空就是"按纯文本发"，
@@ -2536,6 +2803,8 @@ def settings_view() -> None:
                 if k in ("notify_url", "panel_password") and not (val or "").strip():
                     continue
                 store.save_setting(k, (val or "").strip() if k == "notify_url" else (val or ""))
+                if k == "panel_password":
+                    kick = True
                 continue
             if val is not None and k in MUST_BE_POSITIVE:
                 try:
@@ -2556,6 +2825,8 @@ def settings_view() -> None:
                 bad.append(k)                  # 空值会让该项回落默认，多半是误删，拦一下
                 continue
             store.save_setting(k, val)
+        if kick:
+            _kick_other_sessions()
         settings_view.refresh()
         if bad_zero:
             notify(f"{'、'.join(bad_zero)} 不能填 0 或负数（这几项的 0 不是「关闭」，"
@@ -2814,6 +3085,11 @@ def create() -> None:
                 t_all = ui.tab("全部")
                 t_rule = ui.tab("规则")
                 t_set = ui.tab("设置")
+        # 【窄屏上点完导航要把抽屉收起来】宽屏侧栏常驻，窄屏它是盖在内容上的覆盖式抽屉 ——
+        # 原先点了「规则」，页面在抽屉底下换好了，抽屉却还挡着，得再点一下空白处才看得见。
+        # 纯前端处理（不回服务器）：只在窄于 1024px（和 breakpoint=1023 对齐）时收。
+        tabs.on("click", js_handler="() => { if (window.innerWidth < 1024) "
+                                    f"getElement({nav.id}).hide() }}")
         TAB_NAME = {t_hit: "命中", t_track: "追踪", t_mark: "标记", t_sold: "成交",
                     t_all: "全部", t_rule: "规则", t_set: "设置"}
         REFRESH = {"命中": hits_view, "追踪": track_view,

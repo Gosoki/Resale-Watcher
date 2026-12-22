@@ -119,3 +119,23 @@ def test_只有一个选项的组不出现_两组都只有一个就整条不出�
     boxes, chips, status, clear = render([{"rule_id": 1, "source": "mercari"}])
     assert chips == {} and status is None and clear is None
     assert all(box.visible for box, _, _ in boxes)
+
+
+def test_同一件商品挂两条规则_选其中任何一条都露出来():
+    """捡漏汇总里同一件只占一行（「パソコン工房」那张 5090 同时过了单卡和整机）。"""
+    sel = {"rule": {4}, "source": set()}
+    assert wui.deal_visible({1, 4}, "yahoo_auction", sel)
+    assert not wui.deal_visible({1, 2}, "yahoo_auction", sel)
+
+
+def test_一行挂两条规则时_两条规则各记一件(bar):
+    render, ctx = bar
+    with ctx:
+        from nicegui import ui
+        host = ui.element("div")
+        boxes = [(ui.element("div"), {1, 6}, "mercari"), (ui.element("div"), 2, "yahoo_flea")]
+        with host:
+            wui._deal_filter_bar([], BY_ID, boxes)
+        chips = [c.text for c in host.descendants() if isinstance(c, ui.chip)]
+    assert "RTX 5090 单卡 1" in chips and "RTX 4080 / 4080 SUPER 单卡 1" in chips
+    assert "RTX 4090 单卡 1" in chips

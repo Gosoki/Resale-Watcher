@@ -48,6 +48,7 @@ class CountingStore:
     def prev_prices(self, rows): self._hit("prev_prices"); return {}
     def sold_tracked_all(self): self._hit("sold_tracked_all"); return {}
     def sold_samples_recent(self, n=80): self._hit("sold_samples_recent"); return {}
+    def pushes_since(self, t): self._hit("pushes_since"); return 0
     def get_settings(self, force=False):
         return {"fresh_hours": 24, "stale_warn_hours": 2, "stale_hide_hours": 24}
 
@@ -63,9 +64,10 @@ def with_store(fn):
     return fake.calls
 
 
-def test_命中页数据8条以内():
+def test_命中页数据10条以内():
+    # 【8 → 10 是 2026-12 页顶那排概览数字】各源上次扫描（判「抓取正不正常」）+ 今日推送数
     calls = with_store(webui._load_hits)
-    assert len(calls) <= 8, f"命中页发了 {len(calls)} 条：{calls}"
+    assert len(calls) <= 10, f"命中页发了 {len(calls)} 条：{calls}"
     assert "live_matched" in calls and "first_seen_by_rule" in calls
 
 
@@ -74,9 +76,10 @@ def test_规则页数据4条():
     assert calls == ["get_rules", "rule_states", "source_states", "item_counts"], calls
 
 
-def test_成交页数据5条():
+def test_成交页数据6条():
+    # 【5 → 6 是 2026-12 的价格分布图】要把在售命中和成交点画在一起
     calls = with_store(webui._load_sold)
-    assert len(calls) == 5, calls
+    assert len(calls) == 6, calls
     assert "sold_samples_recent" in calls and "sold_tracked_all" in calls
 
 

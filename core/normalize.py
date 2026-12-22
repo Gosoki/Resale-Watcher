@@ -10,6 +10,7 @@ Mercari 的标题是人手打的，同一块卡实测有这些写法：
 """
 import re
 import unicodedata
+from functools import lru_cache
 
 _SPLIT = re.compile(r"[,，、;；\n\r\t]+")
 
@@ -32,7 +33,21 @@ def word_pairs(csv: str | None) -> list[tuple[str, str]]:
     """
     if not csv:
         return []
-    return [(p.strip(), norm(p)) for p in _SPLIT.split(csv) if norm(p)]
+    return list(_pairs(csv))
+
+
+# 【词表拆过一次就记住】judge_snap 每判一件商品就要把规则的三个词表各拆一遍、逐词 norm ——
+# 重判一条 1300 件的规则要调 25 万次 norm，占了九成 CPU（实测 1.07 秒里 0.91 秒）。
+# 而词表一天也改不了一次。按原字符串记，改了词表就是新的键，旧的自然用不上。
+# 返回 tuple：缓存里的东西不能让调用方改到，word_pairs 再拷成 list 交出去。
+@lru_cache(maxsize=512)
+def _pairs(csv: str) -> tuple[tuple[str, str], ...]:
+    out = []
+    for p in _SPLIT.split(csv):
+        n = norm(p)
+        if n:
+            out.append((p.strip(), n))
+    return tuple(out)
 
 
 def words(csv: str | None) -> list[str]:

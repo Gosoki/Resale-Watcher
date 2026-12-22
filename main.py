@@ -7,6 +7,7 @@
 不共享任何可变状态，所以不需要加锁 —— 唯一共享的是各数据源的客户端实例
 （sources.all_sources() 是进程内单例），每个实例自带一把锁保证本源串行发请求。
 """
+import asyncio
 import base64
 import logging
 import sys
@@ -66,25 +67,46 @@ class BasicAuth:
 
     def __init__(self, app, stored=None):
         self.app = app
-        self.stored = stored or (lambda: store.get_settings().get("panel_password") or "")
+        self.stored = stored or _stored_password
         self.ok: set[tuple[str, str]] = set()
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
             want = self.stored()
+            if want is None:
+                # 读不到设置：不知道有没有设密码，就别开门（见 _stored_password）
+                await _reply(send, 503, "数据库暂时连不上，稍后刷新")
+                return
             if want:
                 got = dict(scope.get("headers") or []).get(b"authorization", b"").decode("latin-1")
                 if (want, got) not in self.ok:
-                    if not store.check_password(_basic_password(got), want):
-                        await send({"type": "http.response.start", "status": 401, "headers": [
-                            (b"www-authenticate", b'Basic realm="Resale Watcher", charset="UTF-8"'),
-                            (b"content-type", b"text/plain; charset=utf-8")]})
-                        await send({"type": "http.response.body", "body": "需要登录".encode()})
+                    # 【没带凭据的直接拒，不去算哈希】pbkdf2 一次几十毫秒，浏览器第一次打开、
+                    # 局域网里的扫描器、健康检查都是这种请求，每个都算一遍等于白白卡事件循环。
+                    # 【算哈希放进线程】它跑在事件循环上的话，算的那几十毫秒里所有面板会话一起停。
+                    if not got.startswith("Basic ") or not await asyncio.to_thread(
+                            store.check_password, _basic_password(got), want):
+                        await _reply(send, 401, "需要登录", (
+                            b"www-authenticate", b'Basic realm="Resale Watcher", charset="UTF-8"'))
                         return
                     if len(self.ok) > 100:
                         self.ok.clear()
                     self.ok.add((want, got))
         await self.app(scope, receive, send)
+
+
+def _stored_password() -> str | None:
+    """设置里的面板密码（哈希）；读设置失败、手上只有默认值时返回 None ——
+    默认值里密码是空的，拿它当真就是「库一抖，门就开」。"""
+    s = store.get_settings()
+    if s.get("_degraded"):
+        return None
+    return s.get("panel_password") or ""
+
+
+async def _reply(send, status: int, text: str, *headers) -> None:
+    await send({"type": "http.response.start", "status": status, "headers": [
+        *headers, (b"content-type", b"text/plain; charset=utf-8")]})
+    await send({"type": "http.response.body", "body": text.encode()})
 
 
 def _basic_password(header: str) -> str:

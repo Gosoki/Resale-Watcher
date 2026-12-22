@@ -268,10 +268,10 @@ def seed_settings() -> None:
             + ", ".join(["(%s, %s, %s, %s)"] * len(rows))
             + " ON DUPLICATE KEY UPDATE note = VALUES(note)",
             [a for r in rows for a in r])
-    # 代码里删掉某个设置项后，表里会留下一行没人读的孤儿 —— 它还会显示在面板
-    # 「设置」页上让你以为改了有用。跟着 SPEC 一起清掉。
-    keys = list(config.SETTINGS_SPEC)
-    execute(f"DELETE FROM app_setting WHERE k NOT IN ({','.join(['%s'] * len(keys))})", keys)
+    # 【不删「本进程不认识」的行】原先这里接着一句 DELETE … WHERE k NOT IN (SPEC 的键)，
+    # 说是清孤儿。可同一个库常常挂着两份实例（NAS 那份 + 本机那份），版本一错开，
+    # 旧版一重启就把新版才有的设置连同你填的值一起删掉 —— 删掉 panel_password，
+    # 面板登录就静默关了。孤儿行本来也无害：设置页是按 SPEC 列的，显示不出来，读也没人读。
 
 
 def get_settings(force: bool = False) -> dict:
@@ -298,7 +298,13 @@ def get_settings(force: bool = False) -> dict:
             log.warning("读设置失败，沿用上一份")
             _settings_cache["at"] = now
             return _settings_cache["data"]
-        raw = {}
+        # 【手上什么都没有时：拿默认值顶这一次，但不进缓存、并且打上标记】
+        # 进了缓存的话，接下来 10 秒每个人拿到的都是默认值 —— 包括空的面板登录密码，
+        # 等于开着门。打标记是给面板登录用的：它见到这份就回「暂时连不上库」，不放人进来。
+        data = _settings_from({}, frozenset())
+        data["_degraded"] = True
+        log.warning("读设置失败、手上还没有上一份 —— 这一次先用默认值，不缓存")
+        return data
     try:
         blocked = frozenset(
             s for s in ((r["seller_id"] or "").strip().lower()
@@ -311,6 +317,13 @@ def get_settings(force: bool = False) -> dict:
         # 一串推到手机上，10 秒后又静默判回去，日志里一条线索都没有。
         blocked = _settings_cache["data"].get("blocked_sellers", frozenset())
         log.warning("读拉黑列表失败，沿用上一份（%d 人）", len(blocked))
+    data = _settings_from(raw, blocked)
+    _settings_cache.update(at=now, data=data)
+    return data
+
+
+def _settings_from(raw: dict, blocked: frozenset) -> dict:
+    """库里读到的 k → v 字符串，按 SETTINGS_SPEC 的类型转好；缺的、转不了的用默认值。"""
     data = {}
     for k, (typ, default, _note) in config.SETTINGS_SPEC.items():
         v = raw.get(k)
@@ -329,7 +342,6 @@ def get_settings(force: bool = False) -> dict:
     # 【子串匹配】—— 列表里有 967987475 会连坐 96798747，而那个人只是从此不再出现，
     # 你永远不会发现。frozenset 顺便挡住"谁顺手往里加一个"。
     data["blocked_sellers"] = blocked
-    _settings_cache.update(at=now, data=data)
     return data
 
 
@@ -367,9 +379,11 @@ def check_password(plain: str, stored: str) -> bool:
     try:
         algo, n, salt, h = stored.split("$")
         got = hashlib.pbkdf2_hmac("sha256", plain.encode(), bytes.fromhex(salt), int(n)).hex()
+        # 比较也放进 try：库里的哈希被手改成非 ASCII 时 compare_digest 抛 TypeError，
+        # 原先会让中间件整个抛错、每个请求都回 500
+        return algo == "pbkdf2" and hmac.compare_digest(got, h)
     except (ValueError, TypeError):
         return False
-    return algo == "pbkdf2" and hmac.compare_digest(got, h)
 
 
 def save_setting(k: str, v) -> None:
@@ -773,6 +787,13 @@ def item_counts() -> dict[tuple[int, str], dict]:
                            "FROM item GROUP BY rule_id, source")}
 
 
+def pushes_since(t) -> int:
+    """从 t 起推到手机上的条数：新命中 / 再降算一条，拍卖快结束提醒另算一条。命中页概览用。"""
+    row = one("SELECT SUM(notified_at >= %s) + SUM(final_notified_at >= %s) n FROM item "
+              "WHERE notified_at >= %s OR final_notified_at >= %s", (t, t, t, t))
+    return int((row or {}).get("n") or 0)
+
+
 def first_seen_by_rule() -> dict[int, object]:
     """每条规则库里最早的 first_seen_at —— 命中页判「冷启动」用。"""
     return {r["rule_id"]: r["m"] for r in
@@ -786,11 +807,24 @@ def live_matched() -> list[dict]:
                  "ORDER BY rule_id, COALESCE(deal_pct, 999), price")
 
 
-def sold_tracked_all() -> dict[int, list[dict]]:
-    """跟到成交的（matched=1 且 sold_out），按规则分。"""
+SOLD_TRACKED_MAX = 300
+
+
+def sold_tracked_all(per_rule: int = SOLD_TRACKED_MAX) -> dict[int, list[dict]]:
+    """跟到成交的（matched=1 且 sold_out），按规则分，每条规则最近 per_rule 件。
+
+    【只取成交页用得上的列，而且封顶】原先是 SELECT * 不带上限：连 description（几百 KB）
+    一起拖回来，一个字都没显示；而这张表每月多一百来件，一年后一条规则就上千件。
+    最近 300 件足够看「这个货色卖多少钱」，再往前的价格本来也过时了。
+    """
     out: dict[int, list[dict]] = {}
-    for r in query("SELECT * FROM item WHERE status = 'sold_out' AND matched = 1 "
-                   "ORDER BY rule_id, sold_at DESC"):
+    for r in query("SELECT source, item_id, rule_id, name, price, first_price, sold_at, "
+                   "ship_from, is_deal, thumb_url, tracked_at FROM ("
+                   "  SELECT source, item_id, rule_id, name, price, first_price, sold_at, "
+                   "         ship_from, is_deal, thumb_url, tracked_at, "
+                   "         ROW_NUMBER() OVER (PARTITION BY rule_id ORDER BY sold_at DESC) rn "
+                   "  FROM item WHERE status = 'sold_out' AND matched = 1) t "
+                   "WHERE rn <= %s ORDER BY rule_id, sold_at DESC", (per_rule,)):
         out.setdefault(r["rule_id"], []).append(r)
     return out
 
@@ -1042,6 +1076,13 @@ NOT_HIDDEN = ("AND NOT EXISTS (SELECT 1 FROM hidden_item h "
 # 一行空串，这一句会把所有"卖家未知"的商品一次性静默停推 —— 违「宁可漏筛不可误杀」。
 NOT_BLOCKED = ("AND NOT EXISTS (SELECT 1 FROM blocked_seller b "
                "WHERE item.seller_id <> '' AND b.seller_id = item.seller_id) ")
+# 【同一件商品在别的规则下已经推过，就别再推】规则之间会重叠：「5090 单卡」和「5090 整机」搜的
+# 是同一个词，一张「パソコン工房で販売された」的卡两条都过 —— 库里两行（rule_id 不同）、各推各的，
+# 手机上 4 分钟里收到同一件东西两遍。实测历史上 3 件。只认【同源、同 ID、不同规则】。
+# 「再降」「快结束」照样从推过的那一行发（pending_final 要求本行推过，被挡的这一行永远不会）。
+NOT_PUSHED_OTHER_RULE = ("AND NOT EXISTS (SELECT 1 FROM item o WHERE o.source = item.source "
+                         "AND o.item_id = item.item_id AND o.rule_id <> item.rule_id "
+                         "AND o.notified_at IS NOT NULL) ")
 
 
 def pending_notify(rule_id: int, only_deal: bool, redrop_pct: int = 0,
@@ -1062,7 +1103,7 @@ def pending_notify(rule_id: int, only_deal: bool, redrop_pct: int = 0,
     命中页早就不显示它们了，推送却照推。0＝不限。
     """
     sql = (f"SELECT {NOTIFY_COLS} FROM item WHERE rule_id = %s AND matched = 1 "
-           "AND status = 'on_sale' " + NOT_HIDDEN + NOT_BLOCKED +
+           "AND status = 'on_sale' " + NOT_HIDDEN + NOT_BLOCKED + NOT_PUSHED_OTHER_RULE +
            "AND (notified_at IS NULL OR (%s > 0 AND notified_price IS NOT NULL "
            "     AND price * 100 <= notified_price * (100 - %s)))")
     args = [rule_id, redrop_pct, redrop_pct]

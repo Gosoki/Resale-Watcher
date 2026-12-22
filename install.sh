@@ -71,7 +71,11 @@ if [ "$NO_PULL" = 0 ] && [ -d "$APP/.git" ] && command -v git >/dev/null 2>&1; t
   if [ "$OWNER" = root ]; then
     g() { git -C "$APP" "$@"; }
   else
-    OWNER_HOME="$(getent passwd "$OWNER" | cut -d: -f6)"
+    # 属主的 UID 在这台机器上没有账户（目录是从别处拷进容器的）时 stat 给 UNKNOWN、getent 失败，
+    # 原先 set -e 让脚本在这里一声不吭地退出
+    OWNER_HOME="$(getent passwd "$OWNER" | cut -d: -f6)" || {
+      echo "❌ 项目目录的属主「$OWNER」在这台机器上没有账户，没法用它的身份拉代码。"
+      echo "   要么 chown -R root:root \"$APP\"，要么先跳过拉取：bash install.sh --no-pull"; exit 1; }
     g() { runuser -u "$OWNER" -- env HOME="$OWNER_HOME" git -C "$APP" "$@"; }
   fi
   OLD="$(g rev-parse HEAD)"

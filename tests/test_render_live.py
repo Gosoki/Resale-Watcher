@@ -32,7 +32,9 @@ pytestmark = pytest.mark.skipif(not _db_ok(), reason="数据库连不上，跳�
 # 设置页的 all_settings 里有一次 get_settings(force=True)，现在会连带读一次那张表。
 # 别的五页是 0 增量：get_rules → _with_settings → get_settings 已经把列表读进缓存，
 # blocked_sellers() 只是读缓存。数字要动必须先想清楚是不是又有人在循环里加了查询。
-BUDGET = {"命中": 8, "追踪": 4, "标记": 2, "成交": 5, "全部": 2, "规则": 5, "设置": 3}
+# 【命中 8→10、成交 5→6 是 2026-12 改版】命中页顶上的概览数字要各源上次扫描时间和今日推送数，
+# 成交页的分布图要在售命中 —— 各多一两条整表查询，不是循环里的。
+BUDGET = {"命中": 10, "追踪": 4, "标记": 2, "成交": 6, "全部": 2, "规则": 5, "设置": 3}
 
 
 @pytest.mark.parametrize("name", list(BUDGET))

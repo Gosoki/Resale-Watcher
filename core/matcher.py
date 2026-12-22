@@ -25,15 +25,22 @@ DESC_UNREAD = "(描述未读到)"
 def price_cap(rule: dict) -> int:
     """判定用的价格上限。0＝不限。
 
-    【手动捡漏价高过预算上限时，上限跟着它走】捡漏价的意思是「低于这个价我就要」，比预算上限
-    说得更明确。原先两者各管各的：规则 2 上限 ¥50 万、捡漏价 ¥60 万，一张 ¥55 万的 4090 先被
-    上限判成「超预算」，根本轮不到和捡漏价比 —— 捡漏价在 ¥50 万以上那一截等于没填。
-    实测当时有 10 件 ¥53.9 万〜¥59.9 万的 4090 就这么挡在外面。
-    库里存的上限不动：哪天把捡漏价调回 ¥50 万以下，上限自己回到 ¥50 万。
-    上限填 0（不限）的照样不限。
+    【填了手动捡漏价：上限＝捡漏价 × deal_cap_pct%（默认 150%）】规则里自己填的上限不再起作用。
+    原先两个数各填各的：规则 2 上限 ¥50 万、捡漏价 ¥60 万，一张 ¥55 万的 4090 先被上限判成
+    「超预算」，根本轮不到和捡漏价比 —— 两周里 8 件 ¥50.7〜55 万的成交了，一条都没推。
+    deal_cap_pct 是全局设置（store._with_settings 并进规则字典）；小于 100 按 100 算，
+    保证上限永远不低于捡漏价 —— 否则捡漏本身会被挡掉。
+    【deal_cap_pct=0（关掉）或没填捡漏价】用规则自己的上限；捡漏价高过它时抬到捡漏价。
+    上限 0＝不限。
+    【捡漏的范围不受影响】捡漏是「合适且低于捡漏价」，而上限总在捡漏价之上 ——
+    动的只是「合适但不算捡漏」那一段，推送一件都不会多、也不会少。
     """
+    deal = rule.get("deal_price") or 0
+    pct = rule.get("deal_cap_pct") or 0
+    if deal and pct:
+        return deal * max(pct, 100) // 100
     hi = rule.get("price_max") or 0
-    return max(hi, rule.get("deal_price") or 0) if hi else 0
+    return max(hi, deal) if hi else 0
 
 
 def judge_snap(rule: dict, snap: dict) -> dict:
@@ -138,8 +145,8 @@ def explain(rule: dict, row: dict) -> str:
 
     if reason == "price_over":
         cap = price_cap(rule)
-        lifted = cap > (rule.get("price_max") or 0)
-        return f"¥{row['price']:,} ＞ 上限 ¥{cap:,}" + ("（已跟到手动捡漏价）" if lifted else "")
+        follow = bool(rule.get("deal_price")) and cap != (rule.get("price_max") or 0)
+        return f"¥{row['price']:,} ＞ 上限 ¥{cap:,}" + ("（跟着手动捡漏价）" if follow else "")
 
     if reason == "price_under":
         return f"¥{row['price']:,} ＜ 下限 ¥{rule.get('price_min', 0):,}"

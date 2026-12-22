@@ -51,10 +51,14 @@ def test_成交页和命中页用同一个捡漏线函数():
         assert "deal_line(rule, med)" in src, f"{fn.__name__} 没走 deal_line，两页会各说各的"
 
 
-def test_手动价高过预算上限_上限跟着走_摘要两处都说清():
-    """不说的话「预算」那一栏写着 ¥60 万、规则里填的却是 ¥50 万，会以为保存出了错。"""
-    rule = {"deal_price": 600_000, "deal_ratio": 90, "price_min": 250_000, "price_max": 500_000}
-    assert deal_line(rule, 474_000) == "手动捡漏价 ¥600,000（高过你填的预算上限 ¥500,000，上限已跟到这个价）"
-    assert budget_text(rule) == "¥250,000〜¥600,000"
-    # 上限填 0（不限）的照样不限，不会被捡漏价「限」住
-    assert budget_text({"price_min": 0, "price_max": 0, "deal_price": 600_000}) == "不限"
+def test_价格上限跟着手动捡漏价走_摘要两处都说清():
+    """不说的话「预算」那一栏写着 ¥90 万、规则里填的却是 ¥50 万，会以为保存出了错。"""
+    rule = {"deal_price": 600_000, "deal_ratio": 90, "price_min": 250_000, "price_max": 500_000,
+            "deal_cap_pct": 150}
+    assert deal_line(rule, 474_000) == "手动捡漏价 ¥600,000（比市价中位还高 27%；价格上限取它的 150%）"
+    assert budget_text(rule) == "¥250,000〜¥900,000"
+    # 关掉 deal_cap_pct：只在捡漏价高过上限时抬到捡漏价
+    off = dict(rule, deal_cap_pct=0)
+    assert deal_line(off, None) == "手动捡漏价 ¥600,000（高过你填的价格上限 ¥500,000，上限已跟到这个价）"
+    assert budget_text(off) == "¥250,000〜¥600,000"
+    assert budget_text({"price_min": 0, "price_max": 0, "deal_price": 0}) == "不限"

@@ -560,7 +560,9 @@ def scan_sold(src, rule: dict) -> dict:
     # 再失败、再跳过在售扫描 —— 主功能（新上架监控）永久停摆，配额被热重试烧光。
     # 成交价不是紧急数据，失败就等下一个周期，比无限重试安全得多。
     store.update_source_state(rid, src.key, last_sold_at=config.now())
-    price_rule = dict(rule, price_max=0)
+    # deal_price 也要清掉：上限现在可能是跟着捡漏价算的（core/matcher.price_cap），
+    # 只清 price_max 的话成交样本照样被捡漏价的 150% 截住，中位数被往下拽
+    price_rule = dict(rule, price_max=0, deal_price=0)
     added = 0
     # 各家的成交检索都不是按【成交时间】排序的，翻回来的样本时间跨度很大
     # （实测 Mercari 5 页 331 件里只有 15 件是近 30 天成交的）。窗口外的直接跳过：

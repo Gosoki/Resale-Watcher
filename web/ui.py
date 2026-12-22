@@ -534,13 +534,16 @@ def deal_line(rule: dict, median) -> str:
         # 【手动价高过市价中位要说出来】那样一大半在售都会算「捡漏」、都会推到手机上。
         # 2026-10 四条规则的手动价全在中位数上下，推出去的 87 条里 51 条按现价算不低于市价中位 ——
         # 页面上只写「手动捡漏价 ¥X」的话看不出来。向上取整：高一点点也写 1%，不写成 0%。
-        if rule.get("price_max") and rule["deal_price"] > rule["price_max"]:
-            # 【高过预算上限：上限跟着它走】见 core/matcher.price_cap。说出来，不然「预算」
-            # 那一栏写着 ¥60 万、而规则里填的是 ¥50 万，会以为保存出了错
-            line += f"（高过你填的预算上限 {yen(rule['price_max'])}，上限已跟到这个价）"
-        elif median and rule["deal_price"] > median:
-            line += f"（比市价中位还高 {-(-(rule['deal_price'] - median) * 100 // median)}%）"
-        return line
+        # 【上限跟着它走时说一句】见 core/matcher.price_cap。不说的话「预算」那一栏写着
+        # ¥90 万、而规则里填的是 ¥50 万，会以为保存出了错
+        notes = []
+        if median and rule["deal_price"] > median:
+            notes.append(f"比市价中位还高 {-(-(rule['deal_price'] - median) * 100 // median)}%")
+        if price_cap(rule) != (rule.get("price_max") or 0):
+            pct = rule.get("deal_cap_pct") or 0
+            notes.append(f"价格上限取它的 {max(pct, 100)}%" if pct
+                         else f"高过你填的价格上限 {yen(rule['price_max'])}，上限已跟到这个价")
+        return line + (f"（{'；'.join(notes)}）" if notes else "")
     if median and rule.get("deal_ratio"):
         return f"低于 {yen(median * rule['deal_ratio'] // 100)} 算捡漏"
     return ""
@@ -2243,7 +2246,9 @@ def rule_dialog(rule: dict | None, host=None) -> None:
                 ui.number("价格下限 ¥", value=data["price_min"], format="%d") \
                     .props(INPUT).bind_value(data, "price_min")
                 ui.number("价格上限 ¥（0=不限）", value=data["price_max"], format="%d") \
-                    .props(INPUT).bind_value(data, "price_max")
+                    .props(INPUT).bind_value(data, "price_max") \
+                    .tooltip("填了手动捡漏价的话，这一格不起作用：上限＝捡漏价 × 设置里的 "
+                             "deal_cap_pct（默认 150%）。没填捡漏价时才用它")
                 ui.number("手动捡漏价 ¥（0=不用）", value=data["deal_price"], format="%d") \
                     .props(INPUT).bind_value(data, "deal_price") \
                     .tooltip("低于它就算捡漏。【填了就完全盖过右边的百分比】"

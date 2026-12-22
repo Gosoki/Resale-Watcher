@@ -278,18 +278,37 @@ def test_疑似预留_命中卖家给人留的货_不误中仕様同様専用配
 
 
 
-def test_手动捡漏价高过预算上限时_上限跟着它走():
+def test_价格上限是手动捡漏价的_deal_cap_pct():
     """规则 2 上限 ¥50 万、捡漏价 ¥60 万：一张 ¥55 万的 4090 原先先被判「超预算」，
-    根本轮不到和捡漏价比 —— 实测 10 件 ¥53.9 万〜¥59.9 万的就这么挡在外面。"""
+    根本轮不到和捡漏价比 —— 两周里 8 件 ¥50.7〜55 万的成交了，一条都没推。
+    现在填了捡漏价，上限就是它的 150%（设置 deal_cap_pct），规则自己填的上限不再起作用。"""
     from core.matcher import explain, price_cap
-    rule = {"include_all": "4090", "price_min": 250_000, "price_max": 500_000, "deal_price": 600_000}
+    rule = {"include_all": "4090", "price_min": 250_000, "price_max": 500_000,
+            "deal_price": 600_000, "deal_cap_pct": 150}
+    assert price_cap(rule) == 900_000
+    assert judge_snap(rule, {"name": "RTX 4090", "price": 880_000})["matched"] == 1
+    assert judge_snap(rule, {"name": "RTX 4090", "price": 950_000})["reject_reason"] == "price_over"
+    assert "上限 ¥900,000（跟着手动捡漏价）" in explain(rule, {"reject_reason": "price_over",
+                                                               "price": 950_000})
+    # 上限比规则自己填的低也照样用它：整机规则上限 ¥250 万、捡漏价 ¥130 万 → ¥195 万
+    assert price_cap({"price_max": 2_500_000, "deal_price": 1_300_000, "deal_cap_pct": 150}) == 1_950_000
+    # 小于 100 按 100 算：上限永远不低于捡漏价，否则捡漏本身会被挡掉
+    assert price_cap(dict(rule, deal_cap_pct=50)) == 600_000
+    # 没填捡漏价：用规则自己的上限
+    assert price_cap(dict(rule, deal_price=0)) == 500_000
+
+
+def test_关掉_deal_cap_pct_时_捡漏价高过上限才把上限抬上去():
+    from core.matcher import price_cap
+    rule = {"price_max": 500_000, "deal_price": 600_000, "deal_cap_pct": 0}
     assert price_cap(rule) == 600_000
-    assert judge_snap(rule, {"name": "RTX 4090", "price": 550_000})["matched"] == 1
-    v = judge_snap(rule, {"name": "RTX 4090", "price": 650_000})
-    assert v["reject_reason"] == "price_over"
-    assert "上限 ¥600,000（已跟到手动捡漏价）" in explain(rule, {"reject_reason": "price_over", "price": 650_000})
-    # 捡漏价在上限以内：上限照旧
     assert price_cap(dict(rule, deal_price=400_000)) == 500_000
-    # 上限 0＝不限：不会被捡漏价反过来限住
-    assert price_cap(dict(rule, price_max=0)) == 0
-    assert judge_snap(dict(rule, price_max=0), {"name": "RTX 4090", "price": 2_000_000})["matched"] == 1
+    assert price_cap(dict(rule, price_max=0)) == 0, "上限 0＝不限，不会被捡漏价反过来限住"
+
+
+def test_成交轮不受任何上限限制():
+    """市价中位数要看真实成交，不能被预算或捡漏价的 150% 截掉高价那一头。"""
+    import inspect
+    from core import poller
+    src = inspect.getsource(poller.scan_sold)
+    assert "dict(rule, price_max=0, deal_price=0)" in src

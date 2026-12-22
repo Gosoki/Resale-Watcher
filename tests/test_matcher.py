@@ -281,7 +281,9 @@ def test_疑似预留_命中卖家给人留的货_不误中仕様同様専用配
 def test_价格上限是手动捡漏价的_deal_cap_pct():
     """规则 2 上限 ¥50 万、捡漏价 ¥60 万：一张 ¥55 万的 4090 原先先被判「超预算」，
     根本轮不到和捡漏价比 —— 两周里 8 件 ¥50.7〜55 万的成交了，一条都没推。
-    现在填了捡漏价，上限就是它的 150%（设置 deal_cap_pct），规则自己填的上限不再起作用。"""
+    现在填了捡漏价，上限就是它的 deal_cap_pct%（默认 200%），规则自己填的上限不再起作用。"""
+    import config
+    assert config.SETTINGS_SPEC["deal_cap_pct"][1] == 200
     from core.matcher import explain, price_cap
     rule = {"include_all": "4090", "price_min": 250_000, "price_max": 500_000,
             "deal_price": 600_000, "deal_cap_pct": 150}

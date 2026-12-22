@@ -2248,7 +2248,7 @@ def rule_dialog(rule: dict | None, host=None) -> None:
                 ui.number("价格上限 ¥（0=不限）", value=data["price_max"], format="%d") \
                     .props(INPUT).bind_value(data, "price_max") \
                     .tooltip("填了手动捡漏价的话，这一格不起作用：上限＝捡漏价 × 设置里的 "
-                             "deal_cap_pct（默认 150%）。没填捡漏价时才用它")
+                             "deal_cap_pct（默认 200%）。没填捡漏价时才用它")
                 ui.number("手动捡漏价 ¥（0=不用）", value=data["deal_price"], format="%d") \
                     .props(INPUT).bind_value(data, "deal_price") \
                     .tooltip("低于它就算捡漏。【填了就完全盖过右边的百分比】"

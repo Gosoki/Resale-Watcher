@@ -1182,6 +1182,16 @@ def live_ids_among(rule_id: int, source: str, ids: list[str]) -> list[str]:
         f"AND status IN {LIVE} AND item_id IN ({holes})", (rule_id, source, *ids))]
 
 
+def known_prices(rule_id: int, source: str, ids: list[str]) -> dict[str, int]:
+    """这批 ID 里库里已经有的 → 库里记的价格。一条 SQL，给新品检查挑出「没见过的 / 变了价的」。"""
+    if not ids:
+        return {}
+    holes = ",".join(["%s"] * len(ids))
+    return {r["item_id"]: r["price"] for r in query(
+        f"SELECT item_id, price FROM item WHERE rule_id = %s AND source = %s "
+        f"AND item_id IN ({holes})", (rule_id, source, *ids))}
+
+
 def on_sale_items(rule_id: int, source: str) -> list[dict]:
     """这条规则在这个源下仍标为在售的商品 —— 扫完要拿它和搜索结果对账，找出卖掉/下架的。
 

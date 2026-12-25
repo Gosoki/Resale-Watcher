@@ -52,6 +52,7 @@ class SourceBroken(Exception):
 class Source(ABC):
     key: str = ""          # 落库用的短名，如 mercari / yahoo_flea
     name: str = ""         # 面板上显示的名字
+    newest_first = False   # 在售搜索是不是按上架时间倒序。是的话第 1 页就够看新货（见 poller.probe_new）
 
     def __init__(self) -> None:
         self._client = httpx.Client(http2=True, timeout=20.0, follow_redirects=True)
@@ -91,6 +92,11 @@ class Source(ABC):
         return {"user-agent": UA, "accept": "*/*", "accept-language": "ja,en;q=0.9"}
 
     # ------------------------------------------------------------ 公共的请求纪律
+
+    @property
+    def limited(self) -> bool:
+        """上一次请求被限流或拒绝了，之后还没成功过。附加的请求（新品检查）这时候不该再去撞。"""
+        return self._fails > 0
 
     def _pace(self) -> None:
         """本源两次请求之间的随机间隔。以「上次请求结束」为基准，不是固定睡 N 秒。"""

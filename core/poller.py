@@ -8,6 +8,8 @@
   2. 售出对账 库里还标着在售、但这轮没扫到的，去核实是卖了还是下架了。
   3. 补详情   初筛命中但还没读过描述的，拉详情打警示标签（不否决）。
 
+整轮扫描的空隙里另有【新品检查】（probe_new）：每分钟只拉最新一页，专抓几分钟内就会被买走的好价。
+
 扫完所有源之后，再做两件【跨源】的事：
   4. 重判     拿当前规则把这条规则名下【所有源】的商品重判一遍（纯 CPU，零请求）。
   5. 算捡漏   用跨源合并的成交中位数给命中商品标百分比。
@@ -20,7 +22,7 @@ import os
 import random
 import socket
 import threading
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import config
 import sources
@@ -147,6 +149,9 @@ def _pages(src, rule: dict, *, sold: bool) -> tuple[list[dict], bool]:
     pages, token = [], ""
     for _ in range(rule["max_pages"]):
         page = src.search(rule["keyword"], sold=sold, page_token=token)
+        if not pages and not sold:          # 第 1 页＝最新一页：新品检查这一分钟不用再拿一遍
+            _first_page_at[key[:2]] = config.now()
+            _probe_off.discard(src.key)     # 这个源是通的，停掉的新品检查可以接着跑了
         pages.append(page)
         token = page["next"]
         if not token:
@@ -777,6 +782,141 @@ def run_once(rule: dict) -> dict:
     return agg
 
 
+# ------------------------------------------------------------------ 新品检查
+
+# (源, 关键词) → 上次去拿「最新一页」的时间。整轮扫描翻到的第 1 页也算（见 _pages）：刚扫过就不必再查。
+_first_page_at: dict[tuple, object] = {}
+# 新品检查出过错的源：等整轮扫描在那个源上真翻成功一页，才重新开始查（见 _pages）。
+_probe_off: set[str] = set()
+# (源, 规则 id) → (整轮扫描连收尾都做完的时间, 当时那版规则的 updated_at)。见 _probe_ready。
+_full_done: dict[tuple, tuple] = {}
+_probe_slow: dict = {"day": None}       # 哪天记过「先让路」那行日志；一天一行，免得贴着进度线时刷屏
+
+
+def _probe_ready(src, rule: dict) -> bool:
+    """这条规则最近有没有在这个源上完整跑过一轮（各源扫完、收尾推送也做完），且之后没改过规则。
+
+    【为什么要等】新建规则、改关键词、放宽词表、停机几天后重启，都会让一大批老商品同时变成「新的」，
+    靠 notify_max_per_round 整批消音。新品检查抢先放进来一页，会把这批拆成几份，每份都不够多，
+    结果一堆旧货分几次推到手机上。只在内存里，重启后等整轮扫描走过一遍就开始查。
+    """
+    at, ver = _full_done.get((src.key, rule["id"]), (None, None))
+    return (at is not None and ver == rule.get("updated_at")
+            and config.now() - at <= timedelta(minutes=_gap_min(rule, 0)))
+
+
+def _on_budget(limit: int) -> bool:
+    """今天的用量有没有超过「把上限均摊到一整天」的进度。没超才轮得到新品检查。
+
+    【为什么要这道闸】配额一用完是【所有规则所有源】一起停到 0 点。新品检查一天能发几千次，
+    不拦的话，哪天追踪多加了几件，晚上最后几小时就整个停抓 —— 为了快几分钟，丢了几小时。
+    按进度让路的话，超出来的只是新品检查变稀，整轮扫描照常。
+    【头尾各留一小时的量】进度从 0 起步的话，每天头几分钟会一直被自己拦住；一路贴着上限走到
+    24 点的话，最后几分钟整轮扫描随便来一拨就撞线。整轮扫描自己就快用满上限的，这里救不了。
+    """
+    now = config.now()
+    day = (now - now.replace(hour=0, minute=0, second=0, microsecond=0)) / timedelta(days=1)
+    return store.today_stat()["requests"] < limit * (1 + 22 * day) / 24
+
+
+def probe_new(rules: list[dict]) -> bool:
+    """新品检查：到点了就把某一个关键词的最新一页拉一遍。返回 True 表示当天配额已耗尽。
+
+    【为什么需要它】整轮扫描 5 分钟一次，好价等不了那么久：2026-12-23 一件 ¥88 万的 5090
+    在两轮之间上架又被买走，库里连影子都没有；同一周还有上架 28 秒就卖掉的。
+    【只看第 1 页】按上架时间倒序的源，新货一定在最前面；一次一个请求，才跟得上每分钟一次。
+    所以只对 newest_first 的源做，也绝不拿它做售出对账 —— 没翻全，「没出现」什么都说明不了。
+    【一次只查一个关键词】它在轮询的空隙里反复被调用（见 _run_round 和 _idle）。通常一次就一个
+    搜索请求，真有新货才接着读描述。
+    """
+    s = store.get_settings()
+    every = s.get("new_check_min") or 0
+    if every <= 0:
+        return False
+    groups: dict[tuple, tuple] = {}
+    for rule in rules:
+        for src in sources.for_rule(rule):
+            if (src.newest_first and not src.limited and src.key not in _probe_off
+                    and _probe_ready(src, rule)):
+                key = (src.key, (rule.get("keyword") or "").strip())
+                groups.setdefault(key, (src, []))[1].append(rule)
+    now = config.now()
+    due = [k for k in groups
+           if k not in _first_page_at or now - _first_page_at[k] >= timedelta(minutes=every)]
+    if not due:
+        return False
+    if not _on_budget(s["daily_request_limit"]):
+        if _probe_slow["day"] != now.date():
+            _probe_slow["day"] = now.date()
+            log.info("今天的请求用得比进度快，新品检查先让路（用量回到进度内会自己接着查；这行一天只记一次）")
+        return False
+
+    key = min(due, key=lambda k: _first_page_at.get(k) or datetime.min)     # 最久没查的先来
+    src, group = groups[key]
+    _first_page_at[key] = now               # 失败也推进，理由同 loop 的规矩 2
+    _tick()
+    err, halted = None, False
+    try:
+        items = src.search(key[1])["items"]
+    except Exception as e:                  # noqa: BLE001 - 附加功能，出什么错都不能拖垮整轮扫描
+        err, items, group = e, [], []
+    for rule in group:
+        # 【一条规则出错，页已经在手里，别的规则照样过一遍】单卡和整机共用一个关键词，
+        # 单卡那条读描述撞上限流，不该让整机那条漏掉同一页里的好价。只是不再读描述了。
+        try:
+            _take_new(src, rule, items, read_desc=err is None)
+        except Exception as e:              # noqa: BLE001
+            err = e
+            halted = halted or isinstance(e, sources.DailyLimitReached)
+    if err is None:
+        return False
+    if halted or isinstance(err, sources.DailyLimitReached):
+        log.warning("新品检查：%s —— 今天不再发请求，等跨日", err)
+        return True
+    log.warning("[%s] 新品检查「%s」失败：%s", src.key, key[1], err)
+    # 【停到整轮扫描证明这个源好了为止】每分钟去撞一个出错的源，只会把退避越撞越长，而退避是
+    # 握着唯一那条线程睡的。告警交给整轮扫描那边，它有完整的健康判断。库的问题不算源的问题。
+    if not type(err).__module__.startswith("pymysql"):
+        _probe_off.add(src.key)
+    return False
+
+
+def _take_new(src, rule: dict, items: list[dict], read_desc: bool = True) -> None:
+    """把最新一页里这条规则没见过的、变了价的写进库，读描述、算捡漏、推送。
+
+    【其余的不碰】没变化的整轮扫描会更新，每分钟把一两百行重写一遍没有意义。
+    """
+    rid = rule["id"]
+    known = store.known_prices(rid, src.key, [i["item_id"] for i in items])
+    wrote = new = down = 0
+    try:
+        for snap in items:
+            if known.get(snap["item_id"]) == snap["price"]:
+                continue
+            verdict = judge_snap(rule, snap)
+            if not verdict["keep"]:
+                continue
+            res = store.upsert_item(rid, snap, verdict)
+            wrote += 1
+            if res["new"]:
+                new += 1
+            elif res["price_changed"] and snap["price"] < res["old_price"]:
+                down += 1
+                log.info("[%s] 降价 %s ¥%s → ¥%s  %s", src.key, snap["item_id"],
+                         f"{res['old_price']:,}", f"{snap['price']:,}", snap["name"][:40])
+        if new or down:
+            log.info("[%s] 新品检查：规则「%s」新增%d 降价%d", src.key, rule["name"], new, down)
+        if wrote and read_desc:
+            fetch_details(src, rule)
+    finally:
+        # 写过东西就一定要收尾，描述没拉成也照推：抢的就是这几分钟
+        if wrote:
+            # 【缓存里那份整页作废】它是这次之前拿的，同关键词的另一条规则再拿去用，
+            # 会把刚写进去的新价格改回旧价格，下一分钟又改回来 —— 价格历史里全是来回跳。
+            _page_cache.pop((src.key, (rule.get("keyword") or "").strip(), False), None)
+            finalize(rid)
+
+
 def stalled_for(now, beat, stall_min: int) -> int | None:
     """心跳停了多少分钟；没停（或功能关闭）返回 None。拆出来是为了能离线测。"""
     if not stall_min or beat is None:
@@ -1023,14 +1163,41 @@ def loop(stop_event) -> None:
                 log.exception("轮询主循环出错，本轮跳过")
         finally:
             SCAN_LOCK.release()
+        if not halted:
+            _idle(rules, stop_event)
+            continue
         # 【配额耗尽睡 10 分钟也要跳心跳】不跳的话顶栏判成「轮询已停止」、
         # 看门狗还会往手机推「多半是数据库卡死」—— 而其实只是在等跨日。
-        for _ in range(20 if halted else 1):
+        for _ in range(20):
             if stop_event.wait(30):
                 break
             _tick()
     release()
     log.info("轮询停止")
+
+
+def _idle(rules, stop_event) -> None:
+    """两圈之间歇约 30 秒，期间照样做新品检查。
+
+    【每 5 秒醒一次、每次只查一个关键词】闸通常是「放开 5 秒、占住一个请求」，面板上的手动动作
+    （等 MANUAL_WAIT_SEC 秒）才抢得到。真有新货要读描述、或者撞上限流退避时会占得久一些。
+    """
+    for _ in range(6):
+        if stop_event.wait(5):
+            break
+        _tick()
+        if not SCAN_LOCK.acquire(timeout=0):
+            continue                        # 面板在手动抓取，让它先
+        try:
+            # 【每次都重新确认租约】电脑在这几秒里睡过去、醒来时租约多半已经归另一份实例了，
+            # 不看一眼就会两边一起抓、同一件推两遍。
+            if not _claim():
+                break
+            probe_new(rules)
+        except Exception:                   # noqa: BLE001 - 主循环永不退出
+            log.exception("新品检查出错，跳过")
+        finally:
+            SCAN_LOCK.release()
 
 
 def _run_round(rules, stop_event) -> bool:
@@ -1042,10 +1209,15 @@ def _run_round(rules, stop_event) -> bool:
     for rule in rules:
         if stop_event.is_set() or halted:
             break
-        rid, worked = rule["id"], False
+        rid, worked, scanned = rule["id"], False, []
 
         for src in sources.for_rule(rule):
             if stop_event.is_set() or halted:
+                break
+            # 一圈可能要跑几分钟，新品检查得插在中间，不然就不是每分钟一次了。
+            # 【放在跳心跳、续租之前】它也可能睡一次退避，不能和下面扫描的退避攒在一起
+            if probe_new(rules):
+                halted = True
                 break
             _tick()
             _renew()
@@ -1071,6 +1243,7 @@ def _run_round(rules, stop_event) -> bool:
                     stat = scan_on_sale(src, rule, prev_total=st.get("last_total"))
                     stat["details"] = fetch_details(src, rule)
                     worked = True
+                    scanned.append(src.key)
                     store.update_source_state(rid, src.key, last_error="")
                     if stat["parsed"]:
                         _source_ok(src, rule)
@@ -1111,6 +1284,8 @@ def _run_round(rules, stop_event) -> bool:
             # 跨源的收尾：重判 + 捡漏 + 推送。只在真扫过东西时做，没动静就别空跑。
             try:
                 finalize(rid)
+                for k in scanned:       # 完整走过一轮了，新品检查可以接手（见 _probe_ready）
+                    _full_done[(k, rid)] = (config.now(), rule.get("updated_at"))
             except Exception:           # noqa: BLE001 - 纯本地计算，出错记下继续
                 log.exception("规则「%s」收尾失败", rule["name"])
     return halted

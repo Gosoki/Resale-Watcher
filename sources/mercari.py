@@ -83,6 +83,7 @@ def _is_c2c(item_id: str) -> bool:
 class Mercari(Source):
     key = "mercari"
     name = "メルカリ"
+    newest_first = True    # 下面 search 写死了 SORT_CREATED_TIME + DESC
 
     def __init__(self) -> None:
         super().__init__()

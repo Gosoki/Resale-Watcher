@@ -70,6 +70,19 @@ DB = {
 WEB_PORT = _int("WEB_PORT", 2334)
 WEB_HOST = os.getenv("WEB_HOST") or "127.0.0.1"
 
+# Slack 用的推送模板，设置页 notify_body 的说明里给人照抄。
+# 下划线只有 rich_text 块支持，右侧小图只有 section 块支持，所以拆成上下两块。
+SLACK_BODY = (
+    '{"text": "{text}", "blocks": ['
+    '{"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": ['
+    '{"type": "text", "text": "📌【{rule}】", "style": {"bold": true}}, '
+    '{"type": "text", "text": "\\n{head} "}, '
+    '{"type": "text", "text": "{price}", "style": {"bold": true, "underline": true}}, '
+    '{"type": "text", "text": " {why}"}]}]}, '
+    '{"type": "section", "text": {"type": "mrkdwn", "text": "{body}\\n🔗 <{url}|{link}>"}, '
+    '"accessory": {"type": "image", "image_url": "{thumb}", "alt_text": "商品图"}}]}'
+)
+
 # ---- 可热改设置：{键: (类型, 默认值, 说明)} ----
 # 这些【不进 .env】。建库时写进 app_setting 表，之后以数据库为唯一来源，
 # 面板「设置」页改完 10 秒内生效。说明文字会一并写进表的 note 列，
@@ -155,11 +168,15 @@ SETTINGS_SPEC: dict[str, tuple[type, object, str]] = {
         "每隔这么多分钟，把每个关键词【最新上架的一页】单独看一眼，有新货或降价就当场判定、推送。0＝关闭。\n"
         "【为什么要这个】整轮扫描 5 分钟一次，好价等不了那么久：2026-12-23 一件 ¥88 万的 RTX 5090 "
         "在两轮之间上架又被买走，库里连影子都没有；同一周还有上架 28 秒就卖掉的（那种仍然抓不到）。\n"
-        "【只对 メルカリ 生效】它的搜索按上架时间倒序，新货一定在第一页；另两个源还是靠整轮扫描。\n"
-        "【请求量】每个不同的关键词每天最多 1440 ÷ 这个数 次，同关键词的规则只算一份，整轮扫描刚翻过的也不重复拿。"
+        "【对 メルカリ 和 Yahoo!フリマ 生效】メルカリ 的搜索按上架时间倒序，新货一定在第一页；"
+        "フリマ 用规则的价格下限把在售缩到一页以内（同关键词取最低的那个下限；没填下限、一页又装不下时只能看个大概）。"
+        "ヤフオク 还是靠整轮扫描。\n"
+        "【フリマ 上 100 万日元以上的不一定快】2026-09〜12 这个价位有四成多是上架 12 分钟以后才搜得到，"
+        "是平台那边放得晚，查得再勤也没用。\n"
+        "【请求量】每个不同的关键词、每个源每天最多 1440 ÷ 这个数 次，同关键词的规则只算一份，整轮扫描刚翻过的也不重复拿。"
         "当天用量超过「把 daily_request_limit 均摊到一整天」的进度时，新品检查先让路 —— "
         "所以上限太小的话它会变稀（日志一天记一行）。整轮扫描自己就快用满上限的，要先把上限调大。\n"
-        "【什么时候不查】メルカリ 一限流就停，等整轮扫描在那边重新成功才恢复；"
+        "【什么时候不查】哪个源一限流就停哪个，等整轮扫描在那边重新成功才恢复；"
         "刚重启、刚建或刚改过的规则，等整轮扫描完整走过一遍才开始。",
     ),
     "max_pages": (
@@ -269,16 +286,17 @@ SETTINGS_SPEC: dict[str, tuple[type, object, str]] = {
         str, "",
         "请求体模板（JSON）。留空＝把提醒正文当纯文本直接发（ntfy / Bark 这么用）。\n"
         "要发 JSON 就在这里写，用 {text} 占位提醒正文，会自动转义：\n"
-        '  Slack     见下面「带图」那段\n'
+        "  Slack     见下面那一整行\n"
         '  Discord   {"content": "{text}"}\n'
         '  企业微信  {"msgtype":"text","text":{"content":"{text}"}}\n'
         '  Telegram  {"chat_id":"你的chat_id","text":"{text}"}\n'
-        "【Slack 就是上面那一行，照抄即可】商品链接放在正文最后一行，"
-        "Slack 会抓那个页面的 og:image 展开成带图的预览卡片。\n"
-        "【带图的 Slack 模板，照抄这一整行】\n"
-        '  {"text": "{text}", "blocks": [{"type": "section", "text": {"type": "mrkdwn",'
-        ' "text": "{text}"}, "accessory": {"type": "image", "image_url": "{thumb}",'
-        ' "alt_text": "商品图"}}]}\n'
+        "【Slack 用这一整行，照抄即可】规则名加粗、价格加粗加下划线、右边带商品图：\n"
+        "  " + SLACK_BODY + "\n"
+        "【能用的关键词】{text} 整段纯文本。想自己排版就用拆开的几块："
+        "{rule} 规则名，{head} 捡漏 / 再降 / 快结束，{price} 价格，{why} 为什么算捡漏，"
+        "{body} 标题、警示、市价、拍卖那几行，{url} 商品链接，{link} 不带 https:// 的链接，{thumb} 缩略图地址。\n"
+        "轮询停了、某个源抓不到这类告警没有这些块，模板用了它们就会整个换成 {\"text\": \"{text}\"}，"
+        "这个形状只有 Slack 认；用别家时模板里只放 {text}。\n"
         "【{thumb} 是商品缩略图地址】我们不存图片，只存地址，图由 Slack 直接去源站 CDN 取。"
         "实测三个源的图都能被裸请求取到（不需要 Referer、不挡 Slackbot）。\n"
         "【顶层那个 text 不能省】它是手机通知栏和消息列表里显示的内容；"
@@ -385,7 +403,7 @@ SETTING_GROUPS: dict[str, list[tuple[str, str]]] = {
         ("req_delay_min", "请求间隔下限（秒）"),
         ("req_delay_max", "请求间隔上限（秒）"),
         ("daily_request_limit", "每日请求上限（次）"),
-        ("new_check_min", "新品检查间隔（分钟，只看 メルカリ 最新一页，0=关）"),
+        ("new_check_min", "新品检查间隔（分钟，只看 メルカリ / Yahoo!フリマ 最新一页，0=关）"),
         ("max_pages", "每轮最多翻几页"),
         ("search_reuse_min", "同关键词的搜索页复用（分钟，0=关）"),
         ("detail_budget", "详情请求预算（次）"),

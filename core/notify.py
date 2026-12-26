@@ -20,6 +20,7 @@
 """
 import json
 import logging
+import re
 import time
 
 import httpx
@@ -56,12 +57,25 @@ def deadline(end) -> str:
     return f" · {config.time_left(end)}（{end:%m-%d %H:%M} 截止）"
 
 
-def compose(rule: dict, row: dict, median: int | None, final: bool = False,
-            suspect_pct: int = 0, reserved_pattern: str = "") -> str:
-    """一条提醒的正文。手机通知栏只看得见前两行，所以最要紧的信息必须在最前面。
+def compose(*args, **kwargs) -> str:
+    """一条提醒的纯文本正文：参数同 fields。"""
+    return plain(fields(*args, **kwargs))
 
-    【价格在第一行】原先第一行是「🟢 捡漏 | 规则名」、价格在第三行 —— 通知栏里
-    正好看不到那个决定你要不要点开的数。现在第一行就是「头 + 价格 + 为什么算」。
+
+def plain(f: dict) -> str:
+    """把 fields 拼成纯文本，给模板里的 {text} 用。链接必须是最后一行。
+
+    手机通知栏只看得见前两行：第一行哪条规则，第二行「头 + 价格 + 为什么算」。
+    """
+    return "\n".join([f"📌【{f['rule']}】", f"{f['head']} {f['price']} {f['why']}".rstrip(),
+                      f["body"], f["url"]])
+
+
+def fields(rule: dict, row: dict, median: int | None, final: bool = False,
+           suspect_pct: int = 0, reserved_pattern: str = "") -> dict:
+    """一条提醒拆成的几块，键就是模板里能用的关键词（{rule} {head} {price} …）。
+
+    【为什么拆开】加粗、下划线这些样式各家写法不同，写在 notify_body 模板里，这里只管内容。
 
     【手动价判出来的捡漏，理由要写"低于手动线"】它的市价百分比可能是 114%，
     写成「捡漏 …市价的 114%」在手机上读起来自相矛盾 —— 百分比只当参考放第三行。
@@ -86,15 +100,14 @@ def compose(rule: dict, row: dict, median: int | None, final: bool = False,
         head = "命中"
 
     if redrop:
-        why = f"比上次推送低 ¥{row['notified_price'] - price:,}"
+        why = f"· 比上次推送低 ¥{row['notified_price'] - price:,}"
     elif row["is_deal"] and manual:
-        why = f"低于手动线 ¥{manual:,}"
+        why = f"· 低于手动线 ¥{manual:,}"
     elif pct:
-        why = f"市价的 {pct}%"
+        why = f"· 市价的 {pct}%"
     else:
         why = ""
-    lines = [f"{head} ¥{price:,}" + (f" · {why}" if why else "") + f" | {rule['name']}",
-             row["name"][:60]]
+    lines = [row["name"][:60]]
 
     # 【要你核实的东西紧跟在标题后面】面板上这些是徽标，推送原先一个字都不带 ——
     # 2026-10 推出去的 87 条里有 27 条描述命中了マイニング/ジャンク/異音/動作未確認
@@ -127,11 +140,13 @@ def compose(rule: dict, row: dict, median: int | None, final: bool = False,
         lines.append(f"🔨 拍卖 · 已 {row['bid_count']} 次出价 · 还会涨"
                      f"{deadline(row.get('end_time'))}")
     src = sources.get(row["source"])
-    lines.append(src.item_url(row["item_id"]) if src else "")
-    return "\n".join(lines)
+    url = src.item_url(row["item_id"]) if src else ""
+    return {"rule": rule["name"], "head": head, "price": f"¥{price:,}", "why": why,
+            "body": "\n".join(lines), "url": url, "link": url.removeprefix("https://")}
 
 
-# 模板里带 {thumb}、而这件商品又没有缩略图时，退回这个形状。
+# 模板里带 {thumb}、而这件商品又没有缩略图时，退回这个形状。告警（轮询已停、某个源抓不到）
+# 不是商品，没有 {rule}、{price} 这些，模板用了它们也走这里。
 # 【为什么必须有兜底】Slack 对 image_url 为空串回的是 400 invalid_blocks，
 # 整条消息直接发不出去 —— 而本模块失败不重试，那件捡漏就永久丢了。
 # 实测库里 637 件商品三个源都给了缩略图、一件不缺，所以这条路平时走不到；
@@ -150,15 +165,21 @@ def esc(v: str) -> str:
     return json.dumps(v, ensure_ascii=False)[1:-1]
 
 
-def render(template: str, text: str, thumb: str = "") -> str:
-    """把正文和缩略图地址填进 JSON 模板。
+_KEYWORD = re.compile(r"\{(text|thumb|rule|head|price|why|body|url|link)\}")
 
-    【模板要 {thumb} 而商品没有图时，整个换成兜底模板】只把 {thumb} 填成空串
-    是不行的：那样发出去的是 "image_url": ""，Slack 回 400，整条消息丢掉。
+
+def render(template: str, text: str, thumb: str = "", parts: dict | None = None) -> str:
+    """把正文、缩略图地址和 fields 拆出来的几块填进 JSON 模板。
+
+    【模板要的东西这条没有时，整个换成兜底模板】只把 {thumb} 填成空串是不行的：
+    那样发出去的是 "image_url": ""，Slack 回 400，整条消息丢掉。
+    {why} 是唯一允许为空的：没有中位数、又不是捡漏时，它本来就没话说。
     """
-    if "{thumb}" in template and not thumb:
+    vals = {**(parts or {}), "text": text, "thumb": thumb}
+    if any(not vals.get(k) for k in _KEYWORD.findall(template) if k != "why" or not parts):
         template = NO_THUMB_FALLBACK
-    return template.replace("{text}", esc(text)).replace("{thumb}", esc(thumb))
+    # 一遍替换完：标题里万一带着「{price}」这种字样，不会被当成关键词再换一次
+    return _KEYWORD.sub(lambda m: esc(vals[m[1]]), template)
 
 
 class PushFailed(RuntimeError):
@@ -170,11 +191,11 @@ class PushFailed(RuntimeError):
         self.transient = transient
 
 
-def post(url: str, template: str, text: str, thumb: str = "") -> None:
+def post(url: str, template: str, text: str, thumb: str = "", parts: dict | None = None) -> None:
     """发一条。失败抛 PushFailed；调用方决定标不标已推。"""
     try:
         if template.strip():
-            r = httpx.post(url, content=render(template, text, thumb).encode(),
+            r = httpx.post(url, content=render(template, text, thumb, parts).encode(),
                            headers={"content-type": "application/json", "user-agent": UA},
                            timeout=TIMEOUT)
         else:
@@ -248,10 +269,10 @@ def push_new(rule: dict) -> int:
         if i:                               # 第一条不用等
             time.sleep(GAP)
         try:
-            post(url, template, compose(rule, row, median, final=is_final,
-                                        suspect_pct=s.get("suspect_low_pct") or 0,
-                                        reserved_pattern=s.get("reserved_pattern") or ""),
-                 row.get("thumb_url") or "")
+            parts = fields(rule, row, median, final=is_final,
+                           suspect_pct=s.get("suspect_low_pct") or 0,
+                           reserved_pattern=s.get("reserved_pattern") or "")
+            post(url, template, plain(parts), row.get("thumb_url") or "", parts)
             sent += 1
         except Exception as e:              # noqa: BLE001 - 推送坏了不该影响抓取
             # 【地址本身坏了（404/401/400）：标已推、不重试】一条迟到一小时的提醒没有意义，

@@ -34,7 +34,11 @@ class Src:
     key, name, newest_first, limited = "mercari", "メルカリ", True, False
 
     def __init__(self, items=(), err=None):
-        self.items, self.err, self.calls = list(items), err, []
+        self.items, self.err, self.calls, self.floors = list(items), err, [], []
+
+    def newest(self, kw, price_min=0):
+        self.floors.append(price_min)
+        return self.search(kw)
 
     def search(self, kw, *, sold=False, page_token=""):
         self.calls.append(kw)
@@ -102,6 +106,28 @@ def test_同关键词的规则只花一个请求_各判各的(monkeypatch):
     poller.probe_new([R1, R4])
     assert len(src.calls) == 1
     assert set(env.db) == {(1, "m1"), (4, "m1")} and env.finalized == [1, 4]
+
+
+def test_价格下限取同关键词里最低的那个(monkeypatch):
+    """按价格缩小范围的源（Yahoo!フリマ）只看这个价以上的。取高了，下限低的那条规则就永远看不到新货。"""
+    src = Src()
+    env = Env(monkeypatch, src)
+    poller.probe_new([{**R1, "price_min": 500000}, {**R4, "price_min": 700000}])
+    env.later(60)
+    poller.probe_new([{**R1, "price_min": 500000}, R4])
+    assert src.floors == [500000, 0], "有一条没设下限，就不能按价格筛"
+
+
+def test_两个源的同一个关键词各查各的(monkeypatch):
+    a, b = Src([item("m1", 1)]), Src([item("z1", 2)])
+    b.key = "yahoo_flea"
+    env = Env(monkeypatch, a)
+    monkeypatch.setattr(sources, "for_rule", lambda r: [a, b])
+    poller._full_done[("yahoo_flea", 1)] = (T0, "v1")
+    for _ in range(3):
+        poller.probe_new([R1])
+    assert (len(a.calls), len(b.calls)) == (1, 1)
+    assert env.db == {(1, "m1"): 1, (1, "z1"): 2}
 
 
 def test_一次只查一个关键词_最久没查的先来(monkeypatch):
@@ -335,7 +361,7 @@ def test_不按上架时间排的源不查(monkeypatch):
     Env(monkeypatch, src)
     poller.probe_new([R1])
     assert src.calls == []
-    assert {k for k, s in sources.all_sources().items() if s.newest_first} == {"mercari"}
+    assert {k for k, s in sources.all_sources().items() if s.newest_first} == {"mercari", "yahoo_flea"}
 
 
 def test_歇着的时候也在查_面板占着闸就让开(monkeypatch):

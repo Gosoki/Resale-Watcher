@@ -77,7 +77,7 @@ def run(monkeypatch_target, settings, rows, sender=None, final=()):
     monkeypatch_target["store"], monkeypatch_target["post"] = notify.store, notify.post
     saved_time = notify.time
     notify.store = fake
-    notify.post = sender or (lambda url, tpl, text, thumb="": sent.append((url, tpl, text)))
+    notify.post = sender or (lambda url, tpl, text, thumb="", parts=None: sent.append((url, tpl, text)))
     notify.time = _NoSleep
     try:
         n = notify.push_new(RULE)
@@ -106,32 +106,33 @@ def test_反斜杠和换行也要转义():
 # ---------------------------------------------------------------- 正文
 
 def test_正文把最要紧的信息放前两行():
-    """手机通知栏只看得见前两行 —— 价格必须在第一行，它才是决定要不要点开的那个数。"""
+    """手机通知栏只看得见前两行：哪条规则、多少钱、为什么算捡漏都得在里面。"""
     lines = notify.compose(RULE, item(), 820000).splitlines()
-    assert lines[0] == "🟢 捡漏 ¥700,000 · 市价的 85% | RTX 5090 单卡"
-    assert lines[1] == "RTX 5090"
-    assert "中位 ¥820,000" in lines[2]
+    assert lines[0] == "📌【RTX 5090 单卡】"
+    assert lines[1] == "🟢 捡漏 ¥700,000 · 市价的 85%"
+    assert lines[2] == "RTX 5090"
+    assert "中位 ¥820,000" in lines[3]
     assert lines[-1].startswith("https://jp.mercari.com/item/")
 
 
 def test_手动价判出的捡漏不写市价百分比当理由():
-    """市价的 114% 和「捡漏」并排在第一行，手机上读起来自相矛盾。理由写手动线，百分比放第三行。"""
+    """市价的 114% 和「捡漏」并排，手机上读起来自相矛盾。理由写手动线，百分比放标题下面。"""
     rule = {**RULE, "deal_price": 950_000}
     lines = notify.compose(rule, item(price=900_000, deal_pct=114), 790_000).splitlines()
-    assert lines[0] == "🟢 捡漏 ¥900,000 · 低于手动线 ¥950,000 | RTX 5090 单卡"
-    assert "市价的 114%" in lines[2] and "中位 ¥790,000" in lines[2]
+    assert lines[1] == "🟢 捡漏 ¥900,000 · 低于手动线 ¥950,000"
+    assert "市价的 114%" in lines[3] and "中位 ¥790,000" in lines[3]
 
 
 def test_再跌重推的头一个词是再降():
     lines = notify.compose(RULE, item(price=650_000, deal_pct=79, notified_price=700_000),
                            820000).splitlines()
-    assert lines[0].startswith("📉 再降 ¥650,000 · 比上次推送低 ¥50,000")
-    assert "市价的 79%" in lines[2]
+    assert lines[1].startswith("📉 再降 ¥650,000 · 比上次推送低 ¥50,000")
+    assert "市价的 79%" in lines[3]
 
 
 def test_推过之后涨价的不算再降():
     lines = notify.compose(RULE, item(price=720_000, notified_price=700_000), 820000).splitlines()
-    assert lines[0].startswith("🟢 捡漏 ¥720,000")
+    assert lines[1].startswith("🟢 捡漏 ¥720,000")
 
 
 def test_push_new把再跌阈值传给了查询():
@@ -198,7 +199,7 @@ def test_非拍卖商品不写截止时间():
 def test_描述警示词紧跟在标题后面():
     """面板上是黄色徽标，推送原先一个字都不带 —— 2026-10 推出去的 87 条里 27 条有这个。"""
     lines = notify.compose(RULE, item(desc_warn="マイニング,異音"), 820000).splitlines()
-    assert lines[2] == "⚠ 描述含：マイニング,異音"
+    assert lines[3] == "⚠ 描述含：マイニング,異音"
 
 
 def test_描述没读到要说清楚警示没生效():
@@ -211,9 +212,9 @@ def test_低得反常的一口价要提示先核实():
     """2026-10 低于市价 75% 的一口价「捡漏」全是别的东西：外接显卡坞、5080、5090D、游戏本。"""
     lines = notify.compose(RULE, item(price=666_666, deal_pct=61), 1_078_000,
                            suspect_pct=75).splitlines()
-    assert lines[2].startswith("⚠ 只有市价的 61%，低得反常")
-    # 只是多一句话：头一行照样是捡漏
-    assert lines[0].startswith("🟢 捡漏 ¥666,666")
+    assert lines[3].startswith("⚠ 只有市价的 61%，低得反常")
+    # 只是多一句话：照样是捡漏
+    assert lines[1].startswith("🟢 捡漏 ¥666,666")
 
 
 def test_低价提示_拍卖不算_关掉不算_没过线不算():
@@ -289,7 +290,7 @@ def test_恰好等于上限时正常推():
 
 def test_发送失败也标为已推_不无限重试():
     """一条迟到一小时的提醒没有意义，而对着挂掉的地址每轮重试会一直拖慢抓取。"""
-    def boom(url, tpl, text, thumb=""):
+    def boom(url, tpl, text, thumb="", parts=None):
         raise RuntimeError("connection refused")
 
     sent, fake, n = run({}, {"notify_url": "u", "notify_on": "deal",
@@ -301,7 +302,7 @@ def test_发送失败也标为已推_不无限重试():
 def test_单条发送失败不影响后面几条():
     calls = []
 
-    def flaky(url, tpl, text, thumb=""):
+    def flaky(url, tpl, text, thumb="", parts=None):
         calls.append(text)
         if len(calls) == 1:
             raise RuntimeError("第一条挂了")
@@ -434,7 +435,7 @@ def test_推送时把商品的缩略图传下去():
     got = []
     rows = [item(thumb_url="https://cdn/y.jpg")]
     run({}, {"notify_url": "u", "notify_on": "deal", "notify_max_per_round": 5}, rows,
-        sender=lambda url, tpl, text, thumb="": got.append(thumb))
+        sender=lambda url, tpl, text, thumb="", parts=None: got.append(thumb))
     assert got == ["https://cdn/y.jpg"]
 
 
@@ -585,10 +586,10 @@ def test_第二条的头一个词必须和第一条不一样():
     全都一致。你在通知栏里看到的是"又是它"，顺手就划掉了，而这一条恰恰是
     唯一一条"现在不点就真没了"。
     """
-    first = notify.compose(RULE, auction(), 820000)
-    second = notify.compose(RULE, auction(), 820000, final=True)
-    assert first.splitlines()[0] != second.splitlines()[0]
-    assert second.startswith("⏰")
+    first = notify.compose(RULE, auction(), 820000).splitlines()
+    second = notify.compose(RULE, auction(), 820000, final=True).splitlines()
+    assert first[1] != second[1]
+    assert second[1].startswith("⏰"), "通知栏看得见前两行，区别必须在第二行里"
 
 
 def test_第二条标的是另一个时间戳():
@@ -630,7 +631,7 @@ def test_两批之间也要留够间隔():
 # ---------------------------------------------------------------- 瞬时失败不标已推
 
 def _sender_raising(exc):
-    def send(url, tpl, text, thumb=""):
+    def send(url, tpl, text, thumb="", parts=None):
         raise exc
     return send
 
@@ -680,7 +681,7 @@ def test_post把状态码分成瞬时和永久():
 def test_疑似预留的要在标题后面说出来():
     lines = notify.compose(RULE, item(name="MA様 1/2 124万円 ASUS ROG ASTRAL RTX 5090"), 820000,
                            reserved_pattern=r"^.{0,15}?様").splitlines()
-    assert lines[2].startswith("⚠ 标题像是给某个买家预留的")
+    assert lines[3].startswith("⚠ 标题像是给某个买家预留的")
     assert "预留" not in notify.compose(RULE, item(name="MA様 1/2"), 820000), "没给规则就不提示"
 
 
@@ -697,3 +698,71 @@ def test_同一件商品在别的规则下推过就不再推():
     sql, _ = capture(store.pending_notify, 7, True, 0)
     assert "o.rule_id <> item.rule_id" in sql and "o.notified_at IS NOT NULL" in sql
     assert "o.source = item.source" in sql and "o.item_id = item.item_id" in sql
+
+
+# ---------------------------------------------------------------- 按关键词排版
+
+def slack(row, rule=RULE, thumb="https://cdn/x.jpg", median=820000, **kw):
+    import json
+
+    f = notify.fields(rule, row, median, **kw)
+    return json.loads(notify.render(config.SLACK_BODY, notify.plain(f), thumb, f))
+
+
+def test_设置说明里的_Slack_模板_填出来就是要的样子():
+    row = item(source="yahoo_auction", item_id="1257785850", price=478_000, deal_pct=93, bid_count=0,
+               name="【正常稼働確認済み】PNY RTX 4090")
+    d = slack(row, {"name": "RTX 4090 单卡", "deal_price": 600_000}, median=510_000)
+    top, card = d["blocks"]
+    els = top["elements"][0]["elements"]
+    assert "".join(e["text"] for e in els) == "📌【RTX 4090 单卡】\n🟢 捡漏 ¥478,000 · 低于手动线 ¥600,000"
+    assert els[0]["style"] == {"bold": True}
+    assert [e["text"] for e in els if e.get("style", {}).get("underline")] == ["¥478,000"]
+    assert card["text"]["text"].splitlines() == [
+        "【正常稼働確認済み】PNY RTX 4090", "市价的 93% · 中位 ¥510,000", "🔨 拍卖 · 已 0 次出价 · 还会涨",
+        "🔗 <https://page.auctions.yahoo.co.jp/jp/auction/1257785850"
+        "|page.auctions.yahoo.co.jp/jp/auction/1257785850>"]
+    assert card["accessory"]["image_url"] == "https://cdn/x.jpg"
+    assert d["text"].startswith("📌【RTX 4090 单卡】\n🟢 捡漏 ¥478,000"), "手机通知栏显示的是顶层 text"
+    assert config.SLACK_BODY in config.SETTINGS_SPEC["notify_body"][2], "说明里要能照抄到"
+
+
+def test_没有理由可说时_不会发出空的文字块():
+    """Slack 的 text 元素不收空串，整条会回 400；没有中位数、又不是捡漏时 {why} 正好是空的。"""
+    d = slack(item(is_deal=0, deal_pct=None), median=None)
+    els = d["blocks"][0]["elements"][0]["elements"]
+    assert all(e["text"] for e in els)
+    assert d["text"].splitlines()[1] == "命中 ¥700,000", "纯文本那份不留尾巴空格"
+
+
+def test_告警不是商品_自动只发正文():
+    """「轮询已停」「某个源抓不到」走同一个模板，但没有价格、链接这些：不能把 {price} 原样发出去。"""
+    import json
+
+    assert json.loads(notify.render(config.SLACK_BODY, "⚠ 轮询已停")) == {"text": "⚠ 轮询已停"}
+    assert json.loads(notify.render('{"content": "{rule} {why}"}', "⚠ 轮询已停")) == {"text": "⚠ 轮询已停"}
+
+
+def test_标题里带着关键词的样子_不会被再替换一次():
+    d = slack(item(name='{price} "未開封" {url}'))
+    assert d["blocks"][1]["text"]["text"].startswith('{price} "未開封" {url}\n')
+
+
+def test_push_new把拆开的几块传给了post():
+    got = []
+    run({}, {"notify_url": "u", "notify_on": "deal", "notify_max_per_round": 5}, [item()],
+        sender=lambda url, tpl, text, thumb="", parts=None: got.append((text, parts)))
+    text, parts = got[0]
+    assert parts["price"] == "¥700,000" and text == notify.plain(parts)
+
+
+def test_真正发出去的那一步也带着拆开的几块(monkeypatch):
+    """post 漏传给 render 的话不报错，每条都悄悄退回纯文本，加粗、下划线、商品图全没了。"""
+    import json
+
+    sent = []
+    monkeypatch.setattr(notify.httpx, "post", lambda url, content, **k: sent.append(json.loads(content))
+                        or type("R", (), {"status_code": 200})())
+    f = notify.fields(RULE, item(), 820000)
+    notify.post("u", config.SLACK_BODY, notify.plain(f), "https://cdn/x.jpg", f)
+    assert sent[0]["blocks"][0]["elements"][0]["elements"][2]["text"] == "¥700,000"

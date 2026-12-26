@@ -35,6 +35,20 @@ def test_滤掉_ヤフオク_的商品():
     assert page["raw"] == 3, "过滤前的条数要报出去，不然一页全是 ヤフオク 时会被当成解析坏了"
 
 
+def test_新品检查按价格下限和新品排序去查_整轮扫描照旧():
+    """order 写成小写不报错，返回的却是几个月前的旧商品 —— 这个源就等于没在查新货。"""
+    sent = []
+    src = _src({"totalResultsAvailable": 1, "items": [_raw("z708062698")]})
+    call = src._call
+    src._call = lambda *a, **k: sent.append(k["params"]) or call(*a, **k)
+    assert [x["item_id"] for x in src.newest("RTX 4090", 250000)["items"]] == ["z708062698"]
+    src.newest("RTX 4090")
+    src.search("RTX 4090")
+    plain = {"query": "RTX 4090", "results": 100, "offset": 0, "itemStatus": "open"}
+    assert sent == [{**plain, "sort": "openTime", "order": "DESC", "minPrice": 250000},
+                    {**plain, "sort": "openTime", "order": "DESC"}, plain]
+
+
 def test_认不出的_ID_格式放行_不能让整个源静默失明():
     """只收 z 开头的话，哪天平台换了 ID 格式这个源就一件都收不到，而 raw > 0、「解析坏了」不响。"""
     page = _src({"totalResultsAvailable": 2,

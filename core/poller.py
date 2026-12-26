@@ -149,7 +149,7 @@ def _pages(src, rule: dict, *, sold: bool) -> tuple[list[dict], bool]:
     pages, token = [], ""
     for _ in range(rule["max_pages"]):
         page = src.search(rule["keyword"], sold=sold, page_token=token)
-        if not pages and not sold:          # 第 1 页＝最新一页：新品检查这一分钟不用再拿一遍
+        if not pages and not sold:          # 整轮马上就翻完：新品检查这一分钟不用再拿一遍
             _first_page_at[key[:2]] = config.now()
             _probe_off.discard(src.key)     # 这个源是通的，停掉的新品检查可以接着跑了
         pages.append(page)
@@ -824,8 +824,8 @@ def probe_new(rules: list[dict]) -> bool:
 
     【为什么需要它】整轮扫描 5 分钟一次，好价等不了那么久：2026-12-23 一件 ¥88 万的 5090
     在两轮之间上架又被买走，库里连影子都没有；同一周还有上架 28 秒就卖掉的。
-    【只看第 1 页】按上架时间倒序的源，新货一定在最前面；一次一个请求，才跟得上每分钟一次。
-    所以只对 newest_first 的源做，也绝不拿它做售出对账 —— 没翻全，「没出现」什么都说明不了。
+    【一次只花一个请求】才跟得上每分钟一次。所以只对 newest_first 的源做（各源怎么保证新货在这一页里，
+    见它们的 newest），也绝不拿它做售出对账 —— 没翻全，「没出现」什么都说明不了。
     【一次只查一个关键词】它在轮询的空隙里反复被调用（见 _run_round 和 _idle）。通常一次就一个
     搜索请求，真有新货才接着读描述。
     """
@@ -857,7 +857,7 @@ def probe_new(rules: list[dict]) -> bool:
     _tick()
     err, halted = None, False
     try:
-        items = src.search(key[1])["items"]
+        items = src.newest(key[1], min(r.get("price_min") or 0 for r in group))["items"]
     except Exception as e:                  # noqa: BLE001 - 附加功能，出什么错都不能拖垮整轮扫描
         err, items, group = e, [], []
     for rule in group:

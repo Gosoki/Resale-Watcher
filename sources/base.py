@@ -52,7 +52,7 @@ class SourceBroken(Exception):
 class Source(ABC):
     key: str = ""          # 落库用的短名，如 mercari / yahoo_flea
     name: str = ""         # 面板上显示的名字
-    newest_first = False   # 在售搜索是不是按上架时间倒序。是的话第 1 页就够看新货（见 poller.probe_new）
+    newest_first = False   # newest() 能不能一个请求就看到新货。能的才做新品检查（见 poller.probe_new）
 
     def __init__(self) -> None:
         self._client = httpx.Client(http2=True, timeout=20.0, follow_redirects=True)
@@ -71,6 +71,14 @@ class Source(ABC):
         snap 必须包含：source/item_id/name/price/status/condition_id/item_type/
         category_id/brand_name/seller_id/thumb_url/listed_at/updated_at_src
         """
+
+    def newest(self, keyword: str, price_min: int = 0) -> dict:
+        """最新上架的一页，返回形状同 search。只有 newest_first 的源才会被问到。
+
+        price_min 是用这个关键词的几条规则里最低的价格下限，0＝没有。搜索本来就按上架时间
+        倒序的源用不着它；排序靠不住的源拿它把结果缩到一页装得下。
+        """
+        return self.search(keyword)
 
     @abstractmethod
     def detail(self, item_id: str) -> dict | None:

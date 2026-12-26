@@ -70,6 +70,7 @@ def _from_ld_json(html: str) -> dict | None:
 class YahooFlea(Source):
     key = "yahoo_flea"
     name = "Yahoo!フリマ"
+    newest_first = True    # 靠 newest 那组参数；search 的默认排序是推荐顺
 
     def item_url(self, item_id: str) -> str:
         return ITEM_PAGE.format(item_id)
@@ -83,10 +84,22 @@ class YahooFlea(Source):
         # 同上：别拿 フリマ 的详情页去核实 ヤフオク 的商品（每个宽限期都会核实成「还在售」）
         return not _is_auction_id(item_id)
 
-    def search(self, keyword: str, *, sold: bool = False, page_token: str = "") -> dict:
+    def newest(self, keyword: str, price_min: int = 0) -> dict:
+        """【靠的是价格下限把结果缩到一页装得下，不是排序】实测 2026-12-27，「RTX 5090」在售 137 件
+        要翻两页（近一半是下面会滤掉的 ヤフオク 拍卖），只看 ¥50 万以上是 31 件，一个请求全在手里。
+        sort=openTime 大体是新货在前，中间会插进旧商品，只当超过一页时的保险。
+        【order 必须大写】写成 desc 不报错，返回的却是几个月前的旧商品。
+        """
+        extra = {"sort": "openTime", "order": "DESC"}
+        if price_min:
+            extra["minPrice"] = price_min
+        return self.search(keyword, extra=extra)
+
+    def search(self, keyword: str, *, sold: bool = False, page_token: str = "",
+               extra: dict | None = None) -> dict:
         offset = int(page_token or 0)
         params = {"query": keyword, "results": PAGE_SIZE, "offset": offset,
-                  "itemStatus": "sold" if sold else "open"}
+                  "itemStatus": "sold" if sold else "open", **(extra or {})}
         data = self._call("GET", SEARCH_URL, params=params).json()
         raw = data.get("items") or []
         # 【ヤフオク 的拍卖会混进来，这里滤掉】ヤフオク 的商品（勾了「也在フリマ卖」的）在这个
